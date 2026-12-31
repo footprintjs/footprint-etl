@@ -5,7 +5,8 @@ none**, with what was seen at that time. So the question "why is there nothing f
 Tuesday night, and nobody has to guess it later: no person and no LLM.
 
 Written in Rust. Each look is a flowchart of [footprint-rust](https://github.com/footprintjs/footprint-rust), and a recorder listens to
-its calls. **A study, not a product:** everything was tested with invented systems on one Mac.
+its calls. **A study, not a product:** everything was tested with invented systems on one Mac, and the
+checks also run on Linux.
 
 ## Try it
 
@@ -141,7 +142,8 @@ A system is anything that a command can ask. The command prints lines in the for
 say with its last number why it has nothing (`"exit_codes": {"3": "said_refused"}`). Apart from the names of the systems, no text from
 a script is ever saved or shown, because it can hold a password.
 
-It has run only on a Mac so far. The few calls to the operating system are written for Linux, too, but nobody has tried them there.
+It was built on a Mac. On Linux (Ubuntu 24.04) the checks run at each change, with the real program and real scripts. Nobody has let it run
+there for days, and the speed was measured only on the Mac.
 
 Three ways to say who has to come:
 
