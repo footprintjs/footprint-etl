@@ -1,0 +1,26 @@
+[workspace]
+resolver = "3"
+members = ["library", "app", "world"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+license = "MIT"
+repository = "https://github.com/footprintjs/footprint-etl"
+publish = false
+
+[workspace.dependencies]
+# The flowchart engine, in one exact version. It is not on crates.io.
+footprint-rs = { git = "https://github.com/footprintjs/footprint-rust", rev = "bc88b1e7891638c40519911c1cfb7d037b7e4d72" }
+footprint-etl = { path = "library" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[profile.release]
+debug = false
+
+# The checks run many invented days, so they need some speed, too.
+[profile.dev]
+opt-level = 1
+debug = false

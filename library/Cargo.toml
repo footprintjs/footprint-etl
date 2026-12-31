@@ -1,0 +1,14 @@
+[package]
+name = "footprint-etl"
+description = "Asks systems for their numbers day and night, and writes down for every moment a number or the reason why there is none"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+footprint-rs.workspace = true
+serde.workspace = true
+serde_json.workspace = true

@@ -1,0 +1,8 @@
+Made on 31 December 2026, 13:39, on a Mac with load 7 to 13: 3 turns, old and new one after the other. Old: the version before the
+transforms. New: library `8e9c42a0f0f17d74`.
+The command: cargo test --release -p footprint-etl --lib -- --ignored --nocapture measure::quiet
+Invented data, no AI. Work of the processor for one quiet look at 3 sources, in milliseconds. The middle of each turn:
+  before the transforms                                   0.222    0.226    0.221
+  with them, but no source uses one                       0.223    0.229    0.224
+  each source with a ready transform                      0.242    0.247    0.243
+  each source with a function of an app                   0.247    0.251    0.249

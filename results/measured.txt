@@ -1,0 +1,42 @@
+Made by judge/measure.py on 31 December 2026, 04:04: 3 turns, each way once in each turn.
+footprintjs 17.0.0, Node v24.21.0, footprint-rs 0.2.0, load 3 at the end, 18 processors.
+Invented data, no AI. The library has the sum eb6dca7e40360560.
+
+Work of the processor for one look, in milliseconds. The middle of each turn:
+  a quiet look at 3 sources, JavaScript                  0.998    1.120    1.260
+  the recorder in it, JavaScript                         0.096   -0.141   -0.068
+  a quiet look at 3 sources, Rust                        0.224    0.216    0.216
+  the same, all three at the same time, Rust             0.488    0.486    0.479
+  the recorder in it, Rust                               0.073    0.071    0.072
+
+The last quiet turn in Rust:
+  quiet look, one source after the other: 0.216 ms (sure: 0.215 to 0.216, 99 of 100 below 0.262)
+  quiet look, all three at the same time: 0.479 ms (sure: 0.479 to 0.480, 99 of 100 below 0.557)
+  the recorder adds: 0.072 ms (sure: 0.071 to 0.072, 99 of 100 below 0.100)
+
+100,000 looks in Rust:
+  after 1000 looks: memory at most 7.4 MB
+  looks 1001 to 2000: 0.264 ms of work each, 0.283 ms on the clock
+  after 10000 looks: memory at most 9.0 MB
+  after 30000 looks: memory at most 10.7 MB
+  after 50000 looks: memory at most 11.4 MB
+  after 99000 looks: memory at most 12.0 MB
+  after 100000 looks: memory at most 12.0 MB
+  looks 99001 to 100000: 0.262 ms of work each, 0.278 ms on the clock
+  on the disk after all of them: facts 4.5 MB, rows 14.5 MB
+
+A crowded hour in Rust, made on 31 December 2026, 15:30, with the version that went public (3 turns, load 7 to 12). An earlier
+crowded hour had another size. It was replaced, so there is no number from JavaScript for this one.
+10 systems, 8 values for each client: 1999 clients at each look, 1011 of them get a row.
+  a crowded look                                         7.279    6.585    6.443
+  99 of 100 below                                       11.047   10.244   10.030
+  memory: at most 34 MB
+  on the disk after this hour: facts 10.2 MB, rows 33.5 MB
+
+The other measurements again, with the same version and in the same 3 turns:
+  a quiet look at 3 sources                              0.221    0.216    0.215
+  the same, all three at the same time                   0.494    0.483    0.483
+  the recorder in it                                     0.070    0.071    0.069
+  each source with a ready transform                     0.238    0.235    0.233
+  each source with a function of an app                  0.243    0.240    0.238
+  after 100,000 looks (once): memory at most 12.1 MB

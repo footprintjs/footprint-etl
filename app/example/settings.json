@@ -1,0 +1,35 @@
+{
+  "pace_s": 2,
+  "book": "facts.db",
+  "rows": "rows.db",
+  "record": "last-trouble.json",
+  "busy_ms": 100,
+  "tell": {"misses": 3, "seconds": 6, "file": "messages.jsonl"},
+  "sources": [
+    {
+      "name": "disks",
+      "program": {"command": ["/bin/sh", "disks.sh"]},
+      "limit_ms": 400,
+      "tries": 2,
+      "exit_codes": {"3": "said_refused", "4": "said_busy"},
+      "line": "disk",
+      "thing_from": ["name"],
+      "things": {"listed": ["one", "two"]},
+      "values": [
+        {"name": "free", "what": "free space", "unit": "GB"},
+        {"name": "used", "made": true, "what": "used space", "unit": "GB"}
+      ],
+      "reads": [{"name": "total"}],
+      "transforms": [{"compute": {"used": {"total": 1, "free": -1}}}]
+    },
+    {
+      "name": "clients",
+      "program": {"command": ["/bin/sh", "clients.sh"]},
+      "limit_ms": 400,
+      "line": "client",
+      "thing_from": ["name"],
+      "things": {"come_and_go": {"most": 1, "by": [["read"]], "add_up": ["read"]}},
+      "values": [{"name": "read", "what": "how much it has read", "unit": "MB"}]
+    }
+  ]
+}

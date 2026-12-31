@@ -1,0 +1,37 @@
+name: Check
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  CARGO_TERM_COLOR: never
+jobs:
+  own-checks:
+    name: Own checks on Linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with: { persist-credentials: false }
+      - run: sudo apt-get update -q && sudo apt-get install -qy libsqlite3-dev
+      - run: rustup toolchain install 1.88.0 --profile minimal && rustup default 1.88.0
+      - run: cargo test --workspace --locked --no-fail-fast
+      - run: cargo test --release --locked -p footprint-etl --lib -- lost_notebook so_long_ago
+        env: { LIVES: "60" }
+  judge:
+    name: The judge on Linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with: { persist-credentials: false }
+      - run: sudo apt-get update -q && sudo apt-get install -qy libsqlite3-dev
+      - run: rustup toolchain install 1.88.0 --profile minimal && rustup default 1.88.0
+      - run: python3 -IB judge/mistakes.py where
+      - run: cargo build --release --locked -p world
+      - run: SHOW=6 EACH=2 python3 -IB judge/judge.py "$PWD/target/release/world" 1 300 2

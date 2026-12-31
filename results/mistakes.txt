@@ -1,0 +1,979 @@
+488 planted mistakes. Noticed by a check of the library or of the program: 488. By the judge: 213. By nobody: 0.
+Made on 31 December 2026, 16:05. The library has the sum acda92265288791c, the program be0bdda2e6f68e42, the judge 8d359f4ac3c379ca.
+
+  1 an empty text counts as 0
+      library/src/ask/number.rs | ask::number::tests::yes_and_no_are_numbers_and_an_empty_text_is_none | not the judge
+  2 decimals are cut off, not rounded
+      library/src/ask/number.rs | ask::number::tests::half_a_step_goes_away_from_zero | not the judge
+  3 a number that is too large counts as 0
+      library/src/ask/number.rs | ask::number::tests::exact_also_when_it_is_large | not the judge
+  4 a minus sign is lost
+      library/src/ask/number.rs | ask::number::tests::exact_also_when_it_is_large | not the judge
+  5 an exponent is ignored, so 1.5e3 is 2
+      library/src/ask/number.rs | ask::number::tests::exact_also_when_it_is_large | not the judge
+  6 "true" counts as 0
+      library/src/ask/number.rs | ask::number::tests::yes_and_no_are_numbers_and_an_empty_text_is_none | not the judge
+  7 an old number is taken
+      library/src/ask/sort.rs | ask::sort::tests::each_expected_thing_is_there_or_a_gap | day 1: answers, said (table), pieces (table), totals (table) …
+  8 a number from the future is taken
+      library/src/ask/sort.rs | ask::sort::tests::each_expected_thing_is_there_or_a_gap | day 1: heard, looks, health, answers …
+  9 of two different numbers the first one is taken
+      library/src/ask/sort.rs | ask::sort::tests::a_newer_line_ends_an_old_disagreement | day 1: heard, health, said (table)
+ 10 an older line wins over the newest
+      library/src/ask/sort.rs | ask::sort::tests::a_newer_line_ends_an_old_disagreement | day 1: health, answers, said (table), pieces (table)
+ 11 an answer without any line of ours looks like an answer
+      library/src/ask/sort.rs | ask::sort::tests::a_line_may_say_itself_why_it_has_no_number | day 1: heard, health, answers, said (table) …
+ 12 whoever is missing in the answer counts as there
+      library/src/ask/sort.rs | ask::sort::tests::each_expected_thing_is_there_or_a_gap | day 1: heard, looks, health, answers …
+ 13 evidence: one fewer was expected
+      library/src/ask/sort.rs | ask::sort::tests::each_expected_thing_is_there_or_a_gap | day 1: answers, said (table)
+ 14 evidence: strangers in the answer are not counted
+      library/src/ask/sort.rs | ask::sort::tests::each_expected_thing_is_there_or_a_gap | day 1: answers, said (table)
+ 15 somebody new is learned from a line that is no good
+      library/src/ask/sort.rs | ask::sort::tests::nobody_is_learned_from_a_line_that_is_no_good | day 2: heard, health, answers, said (table) …
+ 16 where things come and go, lines that could not be used are not counted
+      library/src/ask/sort.rs | ask::sort::tests::where_things_come_and_go_the_most_active_get_a_row | day 1: answers, said (table), pieces (table), looks (table)
+ 17 the list of the largest is one too short
+      library/src/ask/sort.rs | ask::sort::tests::a_ranking_by_two_values_goes_by_their_sum | day 4: answers, said (table), pieces (table), totals (table) …
+ 18 a ranking by two values looks only at the first
+      library/src/ask/sort.rs | ask::sort::tests::a_ranking_by_two_values_goes_by_their_sum | day 4: answers, said (table), pieces (table), totals (table) …
+ 19 with a list, nobody counts the lines that were not used
+      library/src/ask/sort.rs | ask::sort::tests::how_many_lines_were_not_used_is_counted | day 1: answers, said (table), pieces (table)
+ 20 with a list, lines from another time are passed over in silence
+      library/src/ask/sort.rs | ask::sort::tests::how_many_lines_were_not_used_is_counted | day 1: answers, said (table), pieces (table)
+ 21 a number that is not in the answer is told as one that cannot be read
+      library/src/ask/sort.rs | ask::sort::tests::each_expected_thing_is_there_or_a_gap | day 1: heard, health, answers, said (table) …
+ 22 a line that says why it has no number still gives its number
+      library/src/ask/sort.rs | ask::sort::tests::a_line_may_say_itself_why_it_has_no_number | day 1: heard, looks, health, answers …
+ 23 rule 47: a time that has not come yet counts as the newest
+      library/src/ask/sort.rs | transform::tests::a_new_name_is_as_old_as_the_oldest | not the judge
+ 24 rule 47: a time that nobody can read is better than an old one
+      library/src/ask/sort.rs | transform::tests::a_new_name_is_as_old_as_the_oldest | not the judge
+ 25 a line with a time that cannot be read counts as fresh
+      library/src/ask/sort.rs | ask::sort::tests::each_expected_thing_is_there_or_a_gap | day 1: heard, looks, health, answers …
+ 26 "active" and "left out" are both one too high
+      library/src/ask/sort.rs | ask::sort::tests::where_things_come_and_go_the_most_active_get_a_row | day 1: answers, said (table), pieces (table), looks (table)
+ 27 a refused login is tried again at once
+      library/src/ask/mod.rs | look::tests::a_refused_login_is_asked_again_less_and_less_often | day 5: heard, asked, looks, health …
+ 28 evidence: "come back after so many seconds" is lost
+      library/src/ask/mod.rs | ask::tests::what_was_told_with_a_failure_is_kept | day 1: answers, said (table)
+ 29 evidence: the number that a script ended with is lost
+      library/src/ask/mod.rs | ask::tests::what_was_told_with_a_failure_is_kept | day 1: answers, said (table)
+ 30 a call that hangs is waited for three times as long
+      library/src/ask/call.rs | ask::call::tests::nobody_waits_much_longer_than_the_limit | not the judge
+ 31 a second call begins while the first still hangs
+      library/src/ask/call.rs | ask::call::tests::a_call_that_hangs_is_left_alone_and_not_made_again | not the judge
+ 32 after one answer a source counts as hanging for ever
+      library/src/ask/call.rs | they never end | not the judge
+ 33 after each refusal it is left alone equally long
+      library/src/ask/rest.rs | ask::rest::tests::a_refused_login_is_tried_a_few_times_in_an_hour | day 4: heard, asked, looks, health …
+ 34 it is left alone without any longest time
+      library/src/ask/rest.rs | ask::rest::tests::a_refused_login_is_tried_a_few_times_in_an_hour | not the judge
+ 35 a source that is too busy is asked again at once
+      library/src/ask/rest.rs | ask::rest::tests::it_comes_back_when_the_other_side_said | day 1: heard, asked, looks, health …
+ 36 any other failure makes good for a refusal
+      library/src/ask/rest.rs | ask::rest::tests::a_refused_login_is_tried_a_few_times_in_an_hour | day 4: asked
+ 37 the recorder counts each try twice
+      library/src/ask/recorder.rs | look::tests::a_call_that_hangs_from_this_look_on_is_no_earlier_call | day 1: answers, said (table)
+ 38 the recorder does not count the tries that failed
+      library/src/ask/recorder.rs | look::tests::a_call_that_hangs_from_this_look_on_is_no_earlier_call | day 1: answers, said (table)
+ 39 the recorder keeps the counts of the look before
+      library/src/ask/recorder.rs | look::tests::a_source_that_does_not_answer_is_one_row_with_its_reason_and_one_message | day 1: answers, said (table)
+ 40 the recorder hears no try at all
+      library/src/ask/recorder.rs | look::tests::a_call_that_hangs_from_this_look_on_is_no_earlier_call | day 1: answers, said (table)
+ 41 between two tries it waits three times as long
+      library/src/look/source.rs | look::tests::a_call_that_hangs_from_this_look_on_is_no_earlier_call | day 1: heard, asked, looks, health …
+ 42 there is only one try
+      library/src/look/source.rs | look::tests::a_call_that_hangs_from_this_look_on_is_no_earlier_call | day 1: heard, asked, looks, health …
+ 43 an answer that came far too late is taken
+      library/src/look/source.rs | look::tests::an_answer_that_comes_far_too_late_does_not_count | day 5: heard, health, answers, said (table) …
+ 44 a silent system gets three times as long
+      library/src/look/source.rs | look::tests::a_call_that_hangs_from_this_look_on_is_no_earlier_call | not the judge
+ 45 another try begins after the end of the look
+      library/src/look/source.rs | look::tests::no_try_begins_after_the_end_of_its_look | not the judge
+ 46 the rows get a wrong time
+      library/src/look/source.rs | look::tests::a_row_says_what_the_clock_on_the_wall_showed | day 1: looks (table)
+ 47 the age of a number is measured from a wrong moment
+      library/src/look/source.rs | look::tests::how_old_a_number_is_counts_from_the_moment_when_it_came | day 1: heard, looks, health, answers …
+ 48 a refusal is not remembered before the next call
+      library/src/look/source.rs | look::tests::a_program_that_always_dies_while_it_asks_does_not_lock_the_login | not the judge
+ 49 evidence: what the recorder heard is lost
+      library/src/look/source.rs | look::tests::a_call_that_hangs_from_this_look_on_is_no_earlier_call | day 1: answers, said (table)
+ 50 evidence: it is left alone one second less
+      library/src/look/source.rs | look::tests::whoever_is_left_alone_says_for_how_long | day 1: asked, looks, health, answers …
+ 51 rows that were not kept are passed over in silence
+      library/src/look/source.rs | look::tests::numbers_are_back_when_there_is_a_number | day 1: heard, looks, health, answers …
+ 52 a broken flowchart always names the same step
+      library/src/look/chart.rs | look::tests::a_step_of_ours_that_breaks_is_named_and_the_others_go_on | day 1: looks, answers, said (table)
+ 53 the sources are asked one after the other
+      library/src/look/chart.rs | look::tests::all_sources_are_asked_at_the_same_time | not the judge
+ 54 nobody hears that our program was silent
+      library/src/look/begin.rs | look::new_start::whoever_dies_while_it_waits_was_not_stopped | day 3: health
+ 55 nobody hears that the clock was set back
+      library/src/look/begin.rs | look::new_start::after_a_restart_a_clock_that_went_back_is_told_as_far_as_that_is_known | not the judge
+ 56 nobody hears that messages are lost
+      library/src/look/begin.rs | look::tests::messages_that_had_no_place_are_counted_and_somebody_hears_of_it | not the judge
+ 57 a clock that went back while the computer was off is told as if nobody had to guess
+      library/src/look/begin.rs | look::new_start::after_a_restart_a_clock_that_went_back_is_told_as_far_as_that_is_known | not the judge
+ 58 each clock that was set back went back "by at least", also while the computer ran
+      library/src/look/begin.rs | look::tests::a_clock_that_is_set_changes_one_small_table_and_no_row | not the judge
+ 59 the notes do not say how often it looks
+      library/src/look/begin.rs | look::tests::a_running_program_takes_back_its_place_or_ends | day 2: health
+ 60 while the book is away, it is forgotten who is missing
+      library/src/look/expected.rs | look::tests::whoever_comes_back_while_the_book_is_away_is_missed_again | not the judge
+ 61 while the book is away, it is forgotten whom the last look learned
+      library/src/look/news.rs | look::tests::whoever_came_just_before_the_book_was_away_is_missed_too | not the judge
+ 62 evidence: a broken search for the reason is passed over in silence
+      library/src/look/news.rs | look::tests::when_the_search_for_the_reason_breaks_the_book_says_so | not the judge
+ 63 the goodbye reaches to the end of its pace, as if somebody still looked
+      library/src/look/goodbye.rs | look::goodbye::tests::a_look_at_the_very_moment_of_the_goodbye_is_saved | day 1: heard, asked, looks, health …
+ 64 the notes forget why nothing was saved before a goodbye that the book did not take
+      library/src/look/goodbye.rs | look::goodbye::tests::a_stop_while_somebody_holds_the_book | day 2: health, answers, said (table)
+ 65 the book hears of the goodbye, but not why nothing was saved before it
+      library/src/look/goodbye.rs | look::goodbye::tests::a_look_at_the_very_moment_of_the_goodbye_is_saved | day 3: answers, said (table)
+ 66 all waiting messages go out in one look, however long that takes
+      library/src/look/after.rs | look::tests::another_message_goes_out_only_when_it_will_be_out_before_the_next_look | not the judge
+ 67 no word when only some systems fail
+      library/src/look/after.rs | look::lost_notebook::a_lost_notebook_changes_nothing_about_who_is_missing_and_since_when | day 1: heard, looks, health
+ 68 no word when only one number of a system fails
+      library/src/look/after.rs | look::lost_notebook::a_lost_notebook_changes_nothing_about_who_is_missing_and_since_when | day 1: heard, looks, health
+ 69 one missed look too many is counted
+      library/src/look/after.rs | look::tests::somebody_hears_of_it_at_the_third_miss_and_not_before | day 1: heard, looks, health
+ 70 a trouble counts as one second shorter
+      library/src/look/after.rs | look::tests::a_source_that_does_not_answer_is_one_row_with_its_reason_and_one_message | day 1: heard, looks, health
+ 71 the newest message goes out first
+      library/src/look/after.rs | look::tests::a_trouble_is_over_only_when_it_was_tried_again_and_went_well | day 1: heard
+ 72 messages go out only at every fifth look
+      library/src/look/after.rs | look::new_start::after_a_restart_a_clock_that_went_back_is_told_as_far_as_that_is_known | day 1: heard, looks, health
+ 73 a message that did not go out is lost
+      library/src/look/after.rs | look::tests::another_message_goes_out_only_when_it_will_be_out_before_the_next_look | day 1: heard, looks, health
+ 74 the same trouble is told again and again
+      library/src/look/after.rs | look::tests::a_book_that_cannot_be_opened_at_the_start_stops_nothing | day 1: heard, looks, health
+ 75 nobody hears that our notes cannot be written
+      library/src/look/after.rs | look::tests::notes_that_cannot_be_written_are_a_trouble_that_somebody_hears_of | not the judge
+ 76 nobody hears that the telling itself broke
+      library/src/look/after.rs | look::tests::when_the_way_to_tell_crashes_that_is_told_once_and_over_once | not the judge
+ 77 "everything is saved again", though nothing was saved
+      library/src/look/after.rs | look::tests::a_trouble_is_over_only_when_it_was_tried_again_and_went_well | not the judge
+ 78 "numbers again", though the look broke before anybody was asked
+      library/src/look/after.rs | look::tests::a_look_in_which_nobody_was_asked_ends_no_trouble | not the judge
+ 79 "numbers again", though only the place for the rows was in trouble
+      library/src/look/after.rs | look::tests::numbers_are_back_when_there_is_a_number | day 1: heard, looks, health
+ 80 "the rows are kept again", though there was no answer
+      library/src/look/after.rs | look::tests::rows_of_those_who_come_and_go_are_kept_before_the_facts | day 1: heard, looks, health
+ 81 nobody seems to ask for the things of a silent source
+      library/src/look/after.rs | look::lost_notebook::a_lost_notebook_changes_nothing_about_who_is_missing_and_since_when | day 1: heard, looks, health
+ 82 whoever came only at looks that were not saved seems to be on no list
+      library/src/look/after.rs | look::tests::whoever_came_while_nothing_could_be_saved_is_on_the_list | not the judge
+ 83 a message goes out although the next look has to begin
+      library/src/look/after.rs | look::tests::another_message_goes_out_only_when_it_will_be_out_before_the_next_look | not the judge
+ 84 what went out is not noted at once, so a sudden end sends it again
+      library/src/look/after.rs | look::tests::stopped_silent_and_slept_are_three_different_things | day 1: heard, looks, health
+ 85 a locked file is called full
+      library/src/look/desk.rs | look::tests::a_book_that_cannot_be_opened_at_the_start_stops_nothing | day 2: looks, answers, said (table)
+ 86 a mistake of ours is called a trouble of the disk
+      library/src/look/desk.rs | look::tests::a_trouble_is_over_only_when_it_was_tried_again_and_went_well | not the judge
+ 87 a refusal is not written down at once
+      library/src/look/desk.rs | look::tests::a_program_that_always_breaks_does_not_lock_the_login | not the judge
+ 88 nobody notices that the book was replaced
+      library/src/look/desk.rs | look::goodbye::tests::a_goodbye_goes_into_the_book_that_is_there_now | not the judge
+ 89 a look writes into a book that was deleted meanwhile
+      library/src/look/desk.rs | look::tests::a_book_that_is_taken_away_in_the_middle_of_a_look_gets_nothing_from_it | not the judge
+ 90 a book that was held at the start is never made ready
+      library/src/look/desk.rs | look::tests::a_copy_that_is_still_held_when_we_start_costs_no_look | not the judge
+ 91 who has to come is forgotten from look to look
+      library/src/look/desk.rs | look::tests::whoever_came_just_before_the_book_was_away_is_missed_too | not the judge
+ 92 a book counts as known although reading it failed
+      library/src/look/desk.rs | look::tests::a_book_is_a_new_one_until_the_notebook_knows_it | not the judge
+ 93 a late look counts as a sudden end of our program
+      library/src/look/collector.rs | look::goodbye::tests::a_look_at_the_very_moment_of_the_goodbye_is_saved | day 3: answers, said (table)
+ 94 evidence: how long the look before took, though there was none
+      library/src/look/collector.rs | look::goodbye::tests::a_stop_is_still_a_stop_when_the_notebook_is_lost | day 1: answers, said (table)
+ 95 whoever starts between two looks is silent until the next one
+      library/src/look/collector.rs | look::new_start::a_computer_that_sleeps_while_we_wait_makes_us_late | day 1: health
+ 96 until its first look a new start counts as stopped
+      library/src/look/collector.rs | look::new_start::a_shorter_pace_begins_when_the_time_of_the_last_look_is_over | day 1: health
+ 97 a computer that sleeps before the first look counts as an end of our program
+      library/src/look/collector.rs | look::new_start::a_computer_that_sleeps_while_we_wait_makes_us_late | day 4: answers, said (table)
+ 98 a clock that was set is told twice when a new start waits
+      library/src/look/collector.rs | look::new_start::after_a_restart_a_clock_that_went_back_is_told_as_far_as_that_is_known | not the judge
+ 99 that the notebook was deleted is noticed only at the next look
+      library/src/look/collector.rs | look::tests::a_running_program_takes_back_its_place_or_ends | day 2: health
+100 whoever has lost the book to another program says goodbye for it
+      library/src/look/collector.rs | look::tests::a_running_program_takes_back_its_place_or_ends | not the judge
+101 the book is asked how the program ended, though the notes are newer
+      library/src/look/collector.rs | look::new_start::whoever_dies_while_it_waits_was_not_stopped | not the judge
+102 evidence: the sleep of the computer is lost
+      library/src/look/collector.rs | look::goodbye::tests::a_stop_is_still_a_stop_when_the_notebook_is_lost | day 3: answers, said (table)
+103 a goodbye lies in the middle of a look that is told already
+      library/src/look/collector.rs | look::goodbye::tests::an_old_notebook_knows_nothing_of_what_came_after_it | day 1: health, answers, said (table)
+104 after a stop by a person the last sign of life still counts
+      library/src/look/collector.rs | look::goodbye::tests::a_stop_is_still_a_stop_when_the_notebook_is_lost | day 1: heard, looks, health
+105 looks do not begin when the clock shows a full pace
+      library/src/look/collector.rs | look::tests::a_look_of_which_the_program_died_is_told_by_the_next_start | day 1: heard, asked, looks, health …
+106 our notes count more than the book
+      library/src/look/collector.rs | look::goodbye::tests::a_book_from_before_the_goodbye_has_lost_what_came_with_it | day 1: heard, asked, looks, health …
+107 a book that is away at the start stops the program
+      library/src/look/collector.rs | look::tests::a_book_that_cannot_be_opened_at_the_start_stops_nothing | not the judge
+108 with a lost notebook nobody knows any more what was missing
+      library/src/look/collector.rs | look::lost_notebook::a_lost_notebook_changes_nothing_about_who_is_missing_and_since_when | day 1: heard, looks, health
+109 an old copy of the notes hides who is missing since then
+      library/src/look/collector.rs | look::tests::an_old_notebook_hides_no_new_trouble | day 5: heard, health
+110 with a lost notebook, a stop by a person looks like a sudden end
+      library/src/look/collector.rs | look::goodbye::tests::a_goodbye_goes_into_the_book_that_is_there_now | day 1: heard, looks, health, answers …
+111 a goodbye goes into a book that is there no more
+      library/src/look/collector.rs | look::goodbye::tests::a_goodbye_goes_into_the_book_that_is_there_now | not the judge
+112 the goodbye is told with the moment of the last look
+      library/src/look/collector.rs | look::goodbye::tests::a_look_at_the_very_moment_of_the_goodbye_is_saved | day 1: health, answers, alive (table), said (table)
+113 the moment decides which notes are newer, also when the clock was set
+      library/src/look/collector.rs | look::tests::what_the_goodbye_noticed_counts_also_right_after_a_look | not the judge
+114 tries that do not fit into a look are accepted
+      library/src/look/mod.rs | look::tests::it_does_not_even_start_with_settings_that_cannot_work | not the judge
+115 a system may be on the list twice
+      library/src/look/mod.rs | look::tests::it_does_not_even_start_with_settings_that_cannot_work | not the judge
+116 nobody counts that a look waits for a message
+      library/src/look/mod.rs | look::tests::it_does_not_even_start_with_settings_that_cannot_work | not the judge
+117 it takes one more miss before anybody hears of it
+      library/src/tell/chart.rs | tell::chart::tests::three_misses_and_ten_minutes_but_the_database_at_once | day 1: heard, looks, health
+118 trouble with the rows waits as long as any other
+      library/src/tell/chart.rs | tell::chart::tests::three_misses_and_ten_minutes_but_the_database_at_once | day 1: heard, looks, health
+119 a long message does not say how many more there are
+      library/src/tell/words.rs | tell::words::tests::many_troubles_are_one_message | not the judge
+120 whoever is off the list stands under "numbers again"
+      library/src/tell/words.rs | tell::words::tests::whoever_is_still_missing_is_named_when_the_others_are_back | not the judge
+121 a name with one of our signs in it can be taken for two
+      library/src/tell/words.rs | tell::words::tests::nobody_takes_one_name_for_two | day 5: heard, health
+122 a message names the number as the system
+      library/src/tell/words.rs | tell::words::tests::nobody_takes_one_name_for_two | day 1: heard, health
+123 the name of a message depends on the order of those it is about
+      library/src/tell/words.rs | tell::words::tests::the_same_trouble_gives_the_same_name | day 1: heard
+124 two troubles of the same system have the same name
+      library/src/tell/words.rs | tell::words::tests::the_same_trouble_gives_the_same_name | day 1: heard
+125 "numbers again" and "nobody asks for it any more" have the same name
+      library/src/tell/words.rs | tell::words::tests::the_same_trouble_gives_the_same_name | not the judge
+126 a trouble is over although nobody looked
+      library/src/tell/open.rs | tell::open::tests::a_look_that_broke_is_nobodys_miss | day 1: heard, looks, health
+127 "nobody asks for it any more" is told as "numbers again"
+      library/src/tell/open.rs | tell::open::tests::whoever_is_off_the_list_is_not_missing_also_under_a_silent_source | not the judge
+128 whoever is off the list stays missing while its source is silent
+      library/src/tell/open.rs | tell::open::tests::whoever_is_off_the_list_is_not_missing_also_under_a_silent_source | not the judge
+129 a look that could not see it counts as a miss
+      library/src/tell/open.rs | tell::open::tests::a_look_that_broke_is_nobodys_miss | not the judge
+130 a trouble keeps its first reason for ever
+      library/src/tell/open.rs | tell::open::tests::a_trouble_has_the_newest_reason | day 1: heard, health
+131 what hangs under another trouble counts as over
+      library/src/tell/open.rs | tell::open::tests::what_hangs_under_a_silent_source_has_been_missing_just_as_long | day 1: heard, health
+132 who heard of a source hears again of each system in it
+      library/src/tell/open.rs | tell::open::tests::who_heard_about_a_source_heard_about_all_of_it | day 1: heard
+133 a system that was missing with its source begins anew
+      library/src/tell/open.rs | tell::open::tests::what_hangs_under_a_silent_source_has_been_missing_just_as_long | day 1: heard, looks, health
+134 with a lost notebook, a source and each of its systems are told
+      library/src/tell/open.rs | tell::open::tests::what_hangs_under_a_trouble_from_before_is_no_trouble_of_its_own | day 2: health
+135 a look that was cut off leaves no reason
+      library/src/notebook/holes.rs | notebook::holes::tests::a_look_that_was_cut_off_or_not_saved_is_told_by_the_next_one | day 1: answers, said (table)
+136 the time in which nobody looked gets no reason
+      library/src/notebook/holes.rs | notebook::holes::tests::a_look_right_after_the_other_leaves_no_hole | day 1: answers, said (table)
+137 nobody notices that the book has lost a look
+      library/src/notebook/holes.rs | notebook::holes::tests::the_book_is_right | not the judge
+138 a look that was saved counts as cut off
+      library/src/notebook/holes.rs | notebook::holes::tests::the_book_is_right | day 1: heard, asked, looks, health …
+139 what the book knows already is told once more
+      library/src/notebook/holes.rs | notebook::holes::tests::the_book_is_right | not the judge
+140 a stop by a person looks like a sudden end
+      library/src/notebook/holes.rs | notebook::holes::tests::how_it_ended_is_known_by_whoever_was_there | day 1: health
+141 after a new start a refused source is still left alone
+      library/src/notebook/holes.rs | look::tests::a_refused_login_is_asked_again_less_and_less_often | day 1: asked, looks, health
+142 the notes grow without an end
+      library/src/notebook/holes.rs | notebook::holes::tests::many_different_troubles_stay_a_short_list | not the judge
+143 the same trouble takes a new place in the notes at each look
+      library/src/notebook/holes.rs | notebook::holes::tests::a_look_that_was_cut_off_or_not_saved_is_told_by_the_next_one | not the judge
+144 a goodbye in an old copy of the notes explains a later sudden end
+      library/src/notebook/holes.rs | notebook::holes::tests::how_it_ended_is_known_by_whoever_was_there | not the judge
+145 a goodbye that only the notes have heard is forgotten
+      library/src/notebook/holes.rs | notebook::holes::tests::how_it_ended_is_known_by_whoever_was_there | not the judge
+146 a goodbye right at the end of the book is forgotten by notes that never saw a book
+      library/src/notebook/holes.rs | notebook::holes::tests::how_it_ended_is_known_by_whoever_was_there | not the judge
+147 what the goodbye has told stays in the notes as well
+      library/src/notebook/holes.rs | look::goodbye::tests::a_book_from_before_the_goodbye_has_lost_what_came_with_it | day 3: health
+148 a torn page counts as whole
+      library/src/notebook/file.rs | notebook::file::tests::the_newest_whole_page_counts | not the judge
+149 the newest page is always written over
+      library/src/notebook/file.rs | notebook::file::tests::the_newest_whole_page_counts | not the judge
+150 the place on the disk is not taken at the beginning
+      library/src/notebook/file.rs | notebook::file::tests::it_never_grows | not the judge
+151 two programs write into the same notes
+      library/src/notebook/file.rs | notebook::file::tests::whoever_ends_leaves_no_lock_behind | not the judge
+152 notes about another book are believed
+      library/src/notebook/mod.rs | notebook::tests::notes_about_another_book_keep_only_what_was_promised | not the judge
+153 notes keep their old times next to another book
+      library/src/notebook/mod.rs | notebook::tests::notes_about_another_book_keep_only_what_was_promised | not the judge
+154 the moments of our own notes are moved when they are an old copy
+      library/src/notebook/mod.rs | look::tests::the_moments_of_an_old_notebook_stay_where_they_are | not the judge
+155 cut off between the book and the notes, they forget who has heard of what
+      library/src/notebook/mod.rs | notebook::tests::notes_that_have_missed_something_believe_the_book | day 1: heard, health
+156 cut off between the book and the notes, a new trouble begins one look later
+      library/src/notebook/mod.rs | notebook::tests::notes_that_have_missed_something_believe_the_book | day 1: heard, health
+157 a trouble stands twice in notes that come from another book
+      library/src/notebook/mod.rs | notebook::tests::notes_that_have_missed_something_believe_the_book | day 1: heard, looks, health
+158 lost messages are not counted
+      library/src/notebook/mod.rs | notebook::tests::when_there_is_too_much_the_oldest_messages_go_first | not the judge
+159 a look may begin at the same moment as the one before
+      library/src/notebook/mod.rs | look::tests::a_look_of_which_the_program_died_is_told_by_the_next_start | day 1: heard, asked, looks, health …
+160 when the notes are full, the told troubles go first
+      library/src/notebook/mod.rs | notebook::tests::when_there_is_too_much_the_troubles_that_somebody_was_told_of_stay | not the judge
+161 "it looks", though it gave no sign of life for long
+      library/src/notebook/health.rs | notebook::health::tests::it_looks_as_long_as_there_was_a_sign_of_life_within_three_looks | not the judge
+162 health says that a time is saved that has not come yet
+      library/src/notebook/health.rs | notebook::health::tests::it_looks_as_long_as_there_was_a_sign_of_life_within_three_looks | day 1: health
+163 health does not see that somebody set the clock
+      library/src/notebook/health.rs | notebook::health::tests::it_looks_as_long_as_there_was_a_sign_of_life_within_three_looks | day 5: health
+164 "it looks", though somebody stopped it
+      library/src/notebook/health.rs | notebook::health::tests::it_looks_as_long_as_there_was_a_sign_of_life_within_three_looks | not the judge
+165 "it looks", for three looks after a sudden end
+      library/src/notebook/health.rs | notebook::health::tests::it_looks_as_long_as_there_was_a_sign_of_life_within_three_looks | day 1: health
+166 "it looks", though the computer was started again
+      library/src/notebook/health.rs | notebook::health::tests::it_looks_as_long_as_there_was_a_sign_of_life_within_three_looks | not the judge
+167 whoever sets the clock changes how long ago it gave a sign of life
+      library/src/notebook/health.rs | notebook::health::tests::it_looks_as_long_as_there_was_a_sign_of_life_within_three_looks | day 5: health
+168 the last sign of life was less than nothing ago
+      library/src/notebook/health.rs | notebook::health::tests::it_looks_as_long_as_there_was_a_sign_of_life_within_three_looks | not the judge
+169 "saved until" is a time of our own line and not of the clock
+      library/src/notebook/health.rs | notebook::health::tests::it_looks_as_long_as_there_was_a_sign_of_life_within_three_looks | day 4: health
+170 health names what hangs under a silent source, too
+      library/src/notebook/health.rs | notebook::health::tests::it_names_the_troubles_of_now_and_not_what_they_hide | day 1: health
+171 with a shorter pace, health says "it does not look" while it waits for its first look
+      library/src/notebook/health.rs | notebook::health::tests::it_looks_as_long_as_there_was_a_sign_of_life_within_three_looks | not the judge
+172 health says "it looks" for thirty looks without a sign of life
+      library/src/notebook/health.rs | notebook::health::tests::it_looks_as_long_as_there_was_a_sign_of_life_within_three_looks | not the judge
+173 evidence: the exact word for the trouble is lost
+      library/src/reasons/chart.rs | reasons::chart::tests::each_kind_of_trouble_gets_its_reason_and_keeps_its_evidence | day 1: heard, asked, looks, starts …
+174 everything was noticed "while asking"
+      library/src/reasons/chart.rs | reasons::chart::tests::each_kind_of_trouble_gets_its_reason_and_keeps_its_evidence | day 1: answers, said (table)
+175 "too busy" is told as "no answer"
+      library/src/reasons/rules.rs | reasons::chart::tests::each_kind_of_trouble_gets_its_reason_and_keeps_its_evidence | day 1: answers, said (table)
+176 a reason that stands in the rows of the app is always "unknown"
+      library/src/reasons/rules.rs | book::still::tests::a_source_can_have_two_troubles | day 1: heard, looks, health
+177 a refused login becomes "unavailable" in the shared words
+      library/src/reasons/words.rs | reasons::chart::tests::each_kind_of_trouble_gets_its_reason_and_keeps_its_evidence | not the judge
+178 everything gets a row at every look
+      library/src/book/compare.rs | book::slow_tests::the_fast_sums_say_what_a_slow_count_says | day 1: answers, said (table), pieces (table)
+179 a system that left the list keeps its old number
+      library/src/book/compare.rs | book::still::tests::a_number_that_nobody_asked_for_is_missed_by_nobody | not the judge
+180 each system with the same trouble needs a reason of its own
+      library/src/book/compare.rs | book::tests::many_equal_troubles_need_only_one_reason | day 1: answers, said (table)
+181 evidence: how many failed together is lost
+      library/src/book/compare.rs | book::tests::many_equal_troubles_need_only_one_reason | day 1: answers, said (table)
+182 our own gap begins only at the next look
+      library/src/book/compare.rs | book::slow_tests::the_fast_sums_say_what_a_slow_count_says | day 1: heard, asked, looks, health …
+183 the answer always says "0 left out"
+      library/src/book/compare.rs | book::tests::where_things_come_and_go_everybody_gets_a_total | day 4: answers, said (table), pieces (table)
+184 a look is saved in pieces
+      library/src/book/save.rs | book::tests::nobody_ever_sees_half_a_look | not the judge
+185 two programs write into one book
+      library/src/book/save.rs | book::tests::nobody_else_may_write | not the judge
+186 each look says that somebody has stopped the program
+      library/src/book/save.rs | look::goodbye::tests::a_stop_is_still_a_stop_when_the_notebook_is_lost | day 2: answers, said (table)
+187 the book hears of a goodbye, but not that it was one
+      library/src/book/save.rs | look::tests::the_moments_of_an_old_notebook_stay_where_they_are | day 1: heard, looks, health, answers …
+188 why nothing was saved before the end gets lost with the notebook
+      library/src/book/save.rs | look::tests::a_goodbye_explains_only_the_time_after_it | day 3: answers, said (table)
+189 a goodbye does not say that the clock was set
+      library/src/book/save.rs | look::goodbye::tests::what_the_goodbye_noticed_about_the_clock_stands_in_the_book_as_well | not the judge
+190 a look at the very moment of the goodbye cannot be saved
+      library/src/book/save.rs | look::goodbye::tests::a_look_at_the_very_moment_of_the_goodbye_is_saved | not the judge
+191 evidence: what was seen at this one system is lost
+      library/src/book/save.rs | book::tests::each_gap_has_only_its_own_evidence | day 1: answers, said (table)
+192 the earlier seconds with the same reason are forgotten
+      library/src/book/save.rs | book::slow_tests::the_fast_sums_say_what_a_slow_count_says | day 1: answers, said (table)
+193 the gaps are counted twice
+      library/src/book/save.rs | book::slow_tests::the_fast_sums_say_what_a_slow_count_says | day 1: answers, said (table)
+194 the lowest and the highest number are not kept
+      library/src/book/save.rs | book::forget::tests::a_lot_of_rows_goes_in_small_portions | day 1: pieces (table)
+195 a new book begins without a clock for its first gap
+      library/src/book/save.rs | book::tests::a_book_that_begins_with_a_gap_knows_which_hour_that_was | not the judge
+196 a gap that nobody could see is counted for all later cards
+      library/src/book/save.rs | card::tests::a_gap_that_nobody_can_see_does_not_count | not the judge
+197 the hours of those who come and go are not added up
+      library/src/book/save.rs | book::tests::a_silent_source_keeps_nobody_from_a_time_that_is_deleted | day 1: answers, totals (table), names (table), newest (table)
+198 a look over a full hour counts only for the first of the two
+      library/src/book/save.rs | book::tests::each_second_counts_for_the_hour_that_it_lies_in | day 6: answers, totals (table)
+199 each sum is one second too short
+      library/src/book/sums.rs | book::sums::tests::a_gap_further_up_stops_the_sums_below | day 1: answers, said (table)
+200 a very large sum loses its upper part
+      library/src/book/sums.rs | book::sums::tests::sums_of_any_size_come_back | day 1: answers, said (table)
+201 who was left out counts as kept in its hour
+      library/src/book/totals.rs | book::tests::of_a_look_that_still_speaks_each_number_counts_only_what_has_come | day 4: answers, totals (table)
+202 active without a number is not counted in the hour
+      library/src/book/totals.rs | book::tests::each_second_counts_for_the_hour_that_it_lies_in | day 4: answers, totals (table)
+203 the hourly sums of numbers below zero lose their sign
+      library/src/book/totals.rs | book::tests::where_things_come_and_go_everybody_gets_a_total | day 4: answers, totals (table)
+204 old hours are never deleted
+      library/src/book/totals.rs | book::tests::old_hours_go_also_where_nothing_is_added_up | day 5: totals (table)
+205 the names of those who came and went are kept for ever
+      library/src/book/totals.rs | connect::tests::where_things_come_and_go_all_names_decide_who_can_be_meant | day 5: names (table)
+206 of a silent source the last answer is kept for ever
+      library/src/book/totals.rs | book::tests::a_silent_source_keeps_nobody_from_a_time_that_is_deleted | day 3: newest (table)
+207 a last answer that reaches into the hour that stays is deleted
+      library/src/book/totals.rs | book::tests::a_silent_source_keeps_nobody_from_a_time_that_is_deleted | not the judge
+208 whoever is left out in the newest look counts as kept in what has not come yet
+      library/src/book/totals.rs | book::tests::of_a_look_that_still_speaks_each_number_counts_only_what_has_come | not the judge
+209 whoever has no number in the newest look counts as not added up in what has not come yet
+      library/src/book/totals.rs | book::tests::of_a_look_that_still_speaks_each_number_counts_only_what_has_come | not the judge
+210 of what has not come yet the numbers are not taken away
+      library/src/book/totals.rs | book::tests::of_a_look_that_still_speaks_each_number_counts_only_what_has_come | not the judge
+211 the newest look has the numbers of the first value for all
+      library/src/book/totals.rs | book::tests::of_a_look_that_still_speaks_each_number_counts_only_what_has_come | not the judge
+212 a damaged list of the newest answer counts as an empty one
+      library/src/book/totals.rs | book::tests::of_a_look_that_still_speaks_each_number_counts_only_what_has_come | not the judge
+213 whoever came again is forgotten with his first hour
+      library/src/book/totals.rs | connect::tests::at_a_moment_that_is_deleted_nobody_knows_a_partner | day 1: names (table)
+214 a lowest number is kept even for "it is there"
+      library/src/book/tree.rs | book::forget::tests::a_lot_of_rows_goes_in_small_portions | day 1: pieces (table)
+215 what hangs under a system that is gone says that it is gone, too
+      library/src/book/tree.rs | book::tests::a_new_start_goes_on_where_the_last_one_ended | not the judge
+216 a learned system that was taken off is still expected
+      library/src/book/tree.rs | look::tests::whoever_is_gone_in_the_settings_is_not_missed | not the judge
+217 whoever was taken off is expected again at once
+      library/src/book/tree.rs | book::tests::whoever_was_taken_off_is_expected_again_only_when_it_came_again | not the judge
+218 whoever comes again is somebody new for the book
+      library/src/book/tree.rs | book::tests::whoever_was_taken_off_is_expected_again_only_when_it_came_again | not the judge
+219 the old numbers of whoever comes again count again
+      library/src/book/tree.rs | book::tests::whoever_was_taken_off_is_expected_again_only_when_it_came_again | not the judge
+220 cleaning up again with an earlier time says that what is gone is kept
+      library/src/book/forget.rs | book::slow_tests::the_fast_sums_say_what_a_slow_count_says | not the judge
+221 cleaning up leaves the old sums of those who come and go
+      library/src/book/forget.rs | book::tests::a_silent_source_keeps_nobody_from_a_time_that_is_deleted | day 3: newest (table)
+222 cleaning up deletes the row that still holds
+      library/src/book/forget.rs | book::forget::tests::a_lot_of_rows_goes_in_small_portions | day 2: it broke: RuntimeError("the world ended with 101: \nthread 'main' panicked at world/src/stage.rs:217:54:\nold rows can go: Refused(1811)\nnote: run with `RUST_B
+223 cleaning up deletes a lowest number that still counts
+      library/src/book/forget.rs | book::forget::tests::a_lot_of_rows_goes_in_small_portions | day 2: it broke: RuntimeError("the world ended with 101: \nthread 'main' panicked at world/src/stage.rs:217:54:\nold rows can go: Refused(1811)\nnote: run with `RUST_B
+224 cleaning up ends in the middle of an hour
+      library/src/book/forget.rs | book::forget::tests::a_lot_of_rows_goes_in_small_portions | day 2: answers, alive (table)
+225 cleaning up takes the hour of the last look, too
+      library/src/book/forget.rs | card::tests::the_hour_of_the_last_look_always_stays | not the judge
+226 cleaning up holds the file as long as it takes
+      library/src/book/forget.rs | book::forget::tests::a_lot_of_rows_goes_in_small_portions | not the judge
+227 all names of a source count as the same name
+      library/src/book/alike.rs | connect::tests::at_a_moment_that_is_deleted_nobody_knows_a_partner | day 1: answers
+228 only the names of the last hour decide who can be meant
+      library/src/book/alike.rs | connect::tests::where_things_come_and_go_all_names_decide_who_can_be_meant | not the judge
+229 what is no longer in the settings cannot be asked for
+      library/src/book/known.rs | book::known::tests::what_somebody_took_out_of_the_settings_can_still_be_asked_for | not the judge
+230 an old number gets the unit of the settings of today
+      library/src/book/known.rs | book::known::tests::what_somebody_took_out_of_the_settings_can_still_be_asked_for | not the judge
+231 the settings of today decide whether somebody came and went
+      library/src/book/known.rs | book::known::tests::what_somebody_took_out_of_the_settings_can_still_be_asked_for | day 1: answers
+232 with a lost notebook, "since" is a time of our own line and not of the clock
+      library/src/book/still.rs | book::still::tests::a_source_can_have_two_troubles | not the judge
+233 with a lost notebook, a time on no list counts as missing
+      library/src/book/still.rs | book::still::tests::whatever_had_no_number_at_the_end_is_told_with_its_true_beginning | not the judge
+234 with a lost notebook, what was missing before nobody asked for it goes on
+      library/src/book/still.rs | book::still::tests::whoever_is_on_the_list_again_is_missing_only_since_then | not the judge
+235 with a lost notebook, what was missing with its source begins anew
+      library/src/book/still.rs | book::still::tests::whatever_had_no_number_at_the_end_is_told_with_its_true_beginning | day 4: health
+236 with a lost notebook, the trouble with the rows of a source is lost
+      library/src/book/still.rs | book::still::tests::a_source_can_have_two_troubles | day 1: heard, looks, health
+237 with a lost notebook, what nobody could see counts as missing
+      library/src/book/still.rs | look::lost_notebook::a_lost_notebook_changes_nothing_about_who_is_missing_and_since_when | not the judge
+238 an hour begins where a wrong clock would show it
+      library/src/book/hours.rs | book::hours::tests::each_moment_lies_in_one_hour_also_when_the_clock_was_set | not the judge
+239 the hour of somebody who comes and goes counts what has not come yet
+      library/src/book/hours.rs | book::tests::of_a_look_that_still_speaks_each_number_counts_only_what_has_come | day 6: answers
+240 all that has not come yet is taken from each hour
+      library/src/book/hours.rs | card::so_long_ago::so_long_ago_is_so_long_ago_whatever_somebody_did_to_the_clock | day 5: answers
+241 a card also tells what has not come yet
+      library/src/book/view.rs | book::tests::of_a_look_that_still_speaks_each_number_counts_only_what_has_come | day 2: answers
+242 a question does not see that somebody set the clock
+      library/src/book/view.rs | card::so_long_ago::so_long_ago_is_so_long_ago_whatever_somebody_did_to_the_clock | day 1: answers
+243 "it is there" has no lowest and no highest number
+      library/src/book/view.rs | card::tests::whatever_is_there_has_the_number_one_also_in_a_long_time | day 2: answers
+244 a card for a long time goes through each single hour
+      library/src/book/view.rs | book::view::tests::a_few_pieces_cover_any_time_exactly_once | not the judge
+245 a gap that was there at the beginning is not counted
+      library/src/book/view.rs | book::slow_tests::the_fast_sums_say_what_a_slow_count_says | day 1: answers
+246 a gap does not say that it began earlier
+      library/src/book/view.rs | book::slow_tests::the_fast_sums_say_what_a_slow_count_says | day 1: answers
+247 the time before the first row is passed over in silence
+      library/src/book/view.rs | book::slow_tests::the_fast_sums_say_what_a_slow_count_says | day 2: answers
+248 the lowest number misses the first part of an hour
+      library/src/book/view.rs | book::slow_tests::the_fast_sums_say_what_a_slow_count_says | not the judge
+249 a number that nobody could see counts as the lowest
+      library/src/book/view.rs | book::slow_tests::the_fast_sums_say_what_a_slow_count_says | day 2: answers
+250 the list of gaps is one too short
+      library/src/book/view.rs | book::slow_tests::the_fast_sums_say_what_a_slow_count_says | not the judge
+251 rows that somebody took away are told as "nobody asked"
+      library/src/book/view.rs | card::tests::a_card_from_which_somebody_took_rows_says_that_it_does_not_add_up | not the judge
+252 gaps do not stand in the order of time
+      library/src/book/view.rs | book::slow_tests::the_fast_sums_say_what_a_slow_count_says | day 1: answers
+253 a book of another version is read
+      library/src/book/view.rs | book::tests::a_book_of_another_version_is_not_read | not the judge
+254 lowest and highest forget the pieces that are longer than four hours
+      library/src/book/view.rs | book::slow_tests::the_fast_sums_say_what_a_slow_count_says | day 2: answers
+255 a gap that nobody could see is counted on this card
+      library/src/book/view.rs | card::tests::a_gap_that_nobody_can_see_does_not_count | not the judge
+256 a change right after a gap gets a moment
+      library/src/book/holds.rs | card::so_long_ago::so_long_ago_is_so_long_ago_whatever_somebody_did_to_the_clock | day 1: answers
+257 how many had no number near that time is not told
+      library/src/book/holds.rs | connect::tests::at_a_moment_that_is_deleted_nobody_knows_a_partner | day 1: answers
+258 a first row right at the edge hides that nothing was before it
+      library/src/book/holds.rs | connect::tests::whoever_came_for_the_first_time_right_then_had_no_number_before | day 2: answers
+259 what is deleted looks as if it had been seen
+      library/src/book/holds.rs | connect::tests::at_a_moment_that_is_deleted_nobody_knows_a_partner | not the judge
+260 of two equally close changes only one is told
+      library/src/book/holds.rs | connect::tests::by_time_it_is_only_a_maybe_and_says_what_nobody_can_know | not the judge
+261 a gap does not say until when it was
+      library/src/book/holds.rs | card::tests::one_moment_is_a_number_or_a_reason | day 1: answers
+262 a source changes from a list to "come and go" unnoticed
+      library/src/book/mod.rs | book::tests::a_source_whose_things_come_and_go_from_now_on_needs_another_name | not the judge
+263 old and new numbers in different units stand side by side
+      library/src/book/mod.rs | book::tests::numbers_of_another_unit_need_another_name | not the judge
+264 somebody stops the program before its first look, and an empty book begins with that
+      library/src/book/mod.rs | look::goodbye::tests::a_stop_before_the_first_look_of_all_leaves_an_empty_book | not the judge
+265 a new book is begun over an old one
+      library/src/book/mod.rs | book::tests::a_misspelled_path_begins_no_new_book | not the judge
+266 a better description of a number is never written
+      library/src/book/mod.rs | book::tests::a_better_description_is_written_with_the_next_look | not the judge
+267 the card gives the highest number as the lowest one
+      library/src/card/mod.rs | card::so_long_ago::so_long_ago_is_so_long_ago_whatever_somebody_did_to_the_clock | day 1: answers
+268 the card has no evidence
+      library/src/card/mod.rs | card::tests::a_card_says_what_was_there_what_was_missing_and_why_and_adds_up | day 1: answers
+269 the card always says "0 more gaps"
+      library/src/card/mod.rs | card::tests::more_gaps_than_a_card_lists_are_counted | day 4: answers
+270 the card always says that it adds up
+      library/src/card/mod.rs | card::tests::a_card_from_which_somebody_took_rows_says_that_it_does_not_add_up | day 1: answers
+271 the end of a gap gets a wrong time when the clock was set
+      library/src/card/mod.rs | card::tests::a_gap_ends_on_the_clock_on_which_it_began | day 2: answers
+272 the card does not say how many were left out
+      library/src/card/mod.rs | card::tests::a_card_about_such_a_source_says_how_many_were_left_out | day 1: answers
+273 the card does not say that somebody was active without a row
+      library/src/card/mod.rs | card::so_long_ago::so_long_ago_is_so_long_ago_whatever_somebody_did_to_the_clock | day 4: answers
+274 the card does not say that the clock jumped
+      library/src/card/mod.rs | card::tests::a_time_that_the_clock_never_showed_is_told | day 2: answers
+275 the card does not say that somebody was not active
+      library/src/card/mod.rs | card::tests::an_hour_that_still_goes_on_counts_only_what_has_come_of_it | day 1: answers
+276 the card does not say how many lines were not used
+      library/src/card/mod.rs | card::tests::a_card_about_such_a_source_says_how_many_were_left_out | day 1: answers
+277 a time that the clock showed twice is told as one that it never showed
+      library/src/card/mod.rs | card::tests::a_time_that_the_clock_showed_twice_is_told | day 2: answers
+278 for one moment the answer always says "0 left out"
+      library/src/card/then.rs | card::tests::a_card_about_such_a_source_says_how_many_were_left_out | day 5: answers
+279 "not active", though its rows are deleted
+      library/src/card/then.rs | card::tests::where_things_come_and_go_not_there_is_an_answer_and_never_a_guess | not the judge
+280 "not active", though it may have been left out
+      library/src/card/then.rs | card::tests::an_hour_that_still_goes_on_counts_only_what_has_come_of_it | day 5: answers
+281 a moment whose rows are deleted gets an answer
+      library/src/card/then.rs | card::tests::what_is_deleted_is_a_time_that_nobody_can_know | day 2: answers
+282 a number does not say since when it stands
+      library/src/card/then.rs | card::so_long_ago::so_long_ago_is_so_long_ago_whatever_somebody_did_to_the_clock | day 1: answers
+283 for one moment the answer always says "0 not used"
+      library/src/card/then.rs | card::tests::a_card_about_such_a_source_says_how_many_were_left_out | day 2: answers
+284 a look that still speaks says its end
+      library/src/card/then.rs | card::tests::an_hour_that_still_goes_on_counts_only_what_has_come_of_it | day 5: answers
+285 a look that is just over does not say its end
+      library/src/card/then.rs | card::tests::an_hour_that_still_goes_on_counts_only_what_has_come_of_it | not the judge
+286 "not active", though its line may have been one that could not be used
+      library/src/card/then.rs | card::tests::where_things_come_and_go_not_there_is_an_answer_and_never_a_guess | day 1: answers
+287 for one moment, a time that nobody looked at has not come yet
+      library/src/card/then.rs | card::so_long_ago::so_long_ago_is_so_long_ago_whatever_somebody_did_to_the_clock | day 2: answers
+288 a moment without a look does not say what the number means
+      library/src/card/then.rs | card::tests::what_a_number_means_does_not_depend_on_the_time | day 2: answers
+289 deleted time is missing on the card
+      library/src/card/time.rs | card::tests::no_hour_is_ever_torn_apart | day 2: answers
+290 a deleted hour counts as if it were kept
+      library/src/card/time.rs | card::tests::no_hour_is_ever_torn_apart | day 3: answers
+291 a card of whole hours ends too early when nobody has looked since
+      library/src/card/time.rs | card::so_long_ago::so_long_ago_is_so_long_ago_whatever_somebody_did_to_the_clock | day 1: answers
+292 "1:15" are hours and minutes, and nobody says so
+      library/src/card/numbers.rs | card::numbers::tests::numbers_as_people_read_them | day 1: answers
+293 a mean is cut off, not rounded
+      library/src/card/numbers.rs | card::numbers::tests::a_mean_is_exact_and_rounds_away_from_zero | day 4: answers
+294 a number that others would round is given as if it were exact
+      library/src/card/numbers.rs | card::numbers::tests::numbers_as_people_read_them | day 1: answers
+295 a mean below zero is rounded toward zero
+      library/src/card/numbers.rs | card::numbers::tests::a_mean_is_exact_and_rounds_away_from_zero | day 1: answers
+296 the same spelling does not count more than a similar one
+      library/src/connect/mod.rs | connect::tests::by_name_it_is_sure_or_it_says_why_not | day 2: answers
+297 a name that fits several is called sure
+      library/src/connect/mod.rs | connect::tests::by_name_it_is_sure_or_it_says_why_not | day 2: answers
+298 "it was not there then", though nobody looked
+      library/src/connect/mod.rs | connect::tests::where_things_come_and_go_a_name_that_nobody_had_is_no_partner | day 3: answers
+299 for those who come and go, "nothing changed" is told
+      library/src/connect/mod.rs | connect::tests::where_things_come_and_go_a_name_that_nobody_had_is_no_partner | day 1: answers
+300 "nothing closer can come", exactly at the edge
+      library/src/connect/mod.rs | connect::tests::what_the_next_look_finds_right_away_can_still_change_the_answer | not the judge
+301 a moment that has not come yet can change no more
+      library/src/connect/mod.rs | connect::tests::what_has_not_come_yet_can_still_change_and_what_the_last_look_told_can_not | day 2: answers
+302 "something closer can come", though the last look has told that time already
+      library/src/connect/mod.rs | connect::tests::what_has_not_come_yet_can_still_change_and_what_the_last_look_told_can_not | day 2: answers
+303 a moment whose rows are deleted gets a partner
+      library/src/connect/mod.rs | connect::tests::at_a_moment_that_is_deleted_nobody_knows_a_partner | day 3: answers
+304 several equally close ones are told as the one
+      library/src/connect/mod.rs | connect::tests::more_systems_than_are_listed_are_counted | not the judge
+305 whoever is on the list but never came is not known
+      library/src/connect/mod.rs | connect::tests::whoever_is_on_the_list_is_known_also_before_the_first_answer | not the judge
+306 nobody notices that the clock was set
+      library/src/time/line.rs | time::line::tests::a_clock_that_was_set_by_a_little_is_noticed_also_after_a_long_time | day 1: answers
+307 after a new start of the computer a wrong clock is believed
+      library/src/time/line.rs | time::line::tests::a_new_start_of_the_computer_believes_the_wall_unless_that_cannot_be | day 4: answers
+308 after a new start of the computer, a clock that was set before counts as set once more
+      library/src/time/line.rs | time::line::tests::whatever_happens_to_the_wall_the_next_free_moment_is_never_further_away_than_one_pace | day 4: answers
+309 a clock that is set by less than a hundredth of the time since the last look is not noticed
+      library/src/time/line.rs | time::line::tests::a_clock_that_was_set_by_a_little_is_noticed_also_after_a_long_time | day 6: answers
+310 the second that goes on now has not come yet
+      library/src/time/line.rs | time::line::tests::the_second_that_goes_on_has_come_and_the_next_one_has_not | day 1: health
+311 right after somebody set the clock, the last look has not come yet
+      library/src/time/line.rs | time::line::tests::the_second_that_goes_on_has_come_and_the_next_one_has_not | not the judge
+312 a clock after a new start of the computer also renames what was before it
+      library/src/time/line.rs | time::line::tests::whoever_asks_sees_too_that_the_clock_was_set | day 1: answers
+313 when the clock is set right, the hours before stay wrong
+      library/src/time/eras.rs | time::eras::tests::a_clock_that_was_wrong_from_the_start_gets_right_afterwards | day 1: answers
+314 a start of the computer without any look counts as a time
+      library/src/time/eras.rs | time::eras::tests::a_start_without_any_time_so_far_says_nothing | not the judge
+315 the end of a time gets the clock of what comes after it
+      library/src/time/eras.rs | time::eras::tests::an_hour_that_was_shown_twice_or_never_says_so | day 2: answers
+316 whatever comes after the last look has not come yet
+      library/src/time/eras.rs | time::eras::tests::a_quiet_day_is_one_piece | day 1: answers
+317 the clock on the wall has not shown the second yet that goes on right now
+      library/src/time/mod.rs | card::tests::a_card_about_somebody_who_comes_and_goes_knows_the_time_without_a_row_too | day 1: answers
+318 a time zone is taken the wrong way round
+      library/src/time/read.rs | time::read::tests::a_time_with_a_zone_is_exact | not the judge
+319 a time that the clock showed twice is taken as the first of the two
+      library/src/time/read.rs | a_time_that_the_clock_showed_twice_needs_its_zone | not the judge
+320 a look without anybody leaves no row
+      library/src/adapters/rows.rs | adapters::rows::tests::a_look_written_twice_is_there_once_and_an_empty_one_is_there_too | day 4: answers, looks (table)
+321 rows of a look that was cut off stay beside the new ones
+      library/src/adapters/rows.rs | adapters::rows::tests::a_look_written_twice_is_there_once_and_an_empty_one_is_there_too | not the judge
+322 a moment without a look gets the rows of the look before
+      library/src/adapters/rows.rs | adapters::rows::tests::a_look_written_twice_is_there_once_and_an_empty_one_is_there_too | not the judge
+323 the rows file never leaves the way in which readers stop the loop
+      library/src/adapters/rows.rs | adapters::rows::tests::also_in_a_copy_that_was_put_back_readers_do_not_disturb_the_loop | not the judge
+324 a script that failed counts as good
+      library/src/adapters/script.rs | adapters::script::tests::whatever_goes_wrong_has_its_own_word | not the judge
+325 what a script means by its number is ignored
+      library/src/adapters/script.rs | adapters::script::tests::whatever_goes_wrong_has_its_own_word | not the judge
+326 a half line at the end is dropped without a trace
+      library/src/adapters/script.rs | adapters::script::tests::when_the_script_has_ended_well_its_answer_counts_whoever_still_holds_the_output | not the judge
+327 helpers of a script are left behind
+      library/src/adapters/program.rs | they never end | not the judge
+328 an answer without an end is read on and on
+      library/src/adapters/program.rs | adapters::script::tests::whatever_goes_wrong_has_its_own_word | not the judge
+329 what a script says to its error output gets onto the screen
+      library/src/adapters/program.rs | a_whole_life_with_a_refusal_an_accident_and_a_goodbye | not the judge
+330 a helper that holds the output open makes a good answer too late
+      library/src/adapters/program.rs | adapters::script::tests::nothing_that_it_started_is_left_and_nothing_hangs | not the judge
+331 a line that was cut in the middle counts
+      library/src/adapters/program.rs | adapters::script::tests::when_the_script_has_ended_well_its_answer_counts_whoever_still_holds_the_output | not the judge
+332 a script is started although nobody would hear how it ends
+      library/src/adapters/program.rs | adapters::program::tests::when_nobody_would_hear_how_it_ended_nothing_is_started | not the judge
+333 a stranger is ended who has the old number of a script
+      library/src/adapters/program.rs | adapters::program::tests::when_somebody_else_waited_for_it_nobody_says_that_it_ended_well | not the judge
+334 nobody knows how a script ended, and that counts as good
+      library/src/adapters/program.rs | adapters::program::tests::when_somebody_else_waited_for_it_nobody_says_that_it_ended_well | not the judge
+335 a script gets all the settings of our own program, with whatever password is in them
+      library/src/adapters/program.rs | adapters::script::tests::it_runs_with_its_own_settings_and_nothing_of_ours | not the judge
+336 a mail program that failed is started again at once
+      library/src/adapters/tell_program.rs | adapters::tell_program::tests::a_program_that_fails_is_tried_again_less_and_less_often | not the judge
+337 a mail program is left alone equally long each time
+      library/src/adapters/tell_program.rs | adapters::tell_program::tests::a_program_that_fails_is_tried_again_less_and_less_often | not the judge
+338 a slow mail program never gets more time
+      library/src/adapters/tell_program.rs | adapters::tell_program::tests::whoever_needs_longer_than_the_limit_gets_more_time_and_is_not_cut_off_again | not the judge
+339 after each message it is forgotten that a mail program is slow
+      library/src/adapters/tell_program.rs | adapters::tell_program::tests::whoever_needs_longer_than_the_limit_gets_more_time_and_is_not_cut_off_again | not the judge
+340 another message counts as told when the program for the one before it ends well
+      library/src/adapters/tell_program.rs | adapters::tell_program::tests::a_program_that_ends_well_has_sent_only_the_message_that_it_got | not the judge
+341 a mail program that failed counts as told, so the message is lost
+      library/src/adapters/tell_program.rs | adapters::tell_program::tests::a_program_that_fails_is_tried_again_less_and_less_often | not the judge
+342 a look waits for the mail program as long as its whole limit
+      library/src/adapters/tell_program.rs | they never end | not the judge
+343 a field without a value is accepted
+      library/src/adapters/influx.rs | adapters::influx::tests::a_broken_line_is_still_about_its_thing_but_none_of_its_numbers_counts | not the judge
+344 a line that cannot be read is passed over in silence
+      library/src/adapters/influx.rs | adapters::influx::tests::what_cannot_be_read_is_counted_and_not_lost | not the judge
+345 a time in seconds is read as thousandths
+      library/src/adapters/influx.rs | adapters::influx::tests::the_time_may_be_in_four_units | not the judge
+346 two series of one system are mixed
+      library/src/adapters/influx.rs | adapters::influx::tests::a_line_is_read_as_influx_writes_it | not the judge
+347 a mark at the beginning of a text hides its first line
+      library/src/adapters/influx.rs | adapters::influx::tests::a_mark_at_the_beginning_of_a_text_belongs_to_no_name | not the judge
+348 one line that is no text takes all the others with it
+      library/src/adapters/influx.rs | adapters::influx::tests::a_line_that_is_no_text_takes_nothing_from_the_others | not the judge
+349 an answer in which nothing is text looks like an answer
+      library/src/adapters/influx.rs | adapters::influx::tests::a_line_that_is_no_text_takes_nothing_from_the_others | not the judge
+350 a line that is no text is passed over in silence
+      library/src/adapters/influx.rs | adapters::influx::tests::a_line_that_is_no_text_takes_nothing_from_the_others | not the judge
+351 a line with an empty byte in it counts as text
+      library/src/adapters/influx.rs | adapters::influx::tests::a_line_that_is_no_text_takes_nothing_from_the_others | not the judge
+352 a broken line with a strange name is passed over in silence
+      library/src/adapters/influx.rs | adapters::influx::tests::what_cannot_be_read_is_counted_and_not_lost | not the judge
+353 a number from a broken line is taken
+      library/src/adapters/influx.rs | adapters::influx::tests::a_broken_line_is_still_about_its_thing_but_none_of_its_numbers_counts | not the judge
+354 a name loses its capital letters, so Node1 and node1 are one system
+      library/src/adapters/influx.rs | adapters::influx::tests::a_line_is_read_as_influx_writes_it | not the judge
+355 a time in millionths of a second is read as thousandths
+      library/src/adapters/influx.rs | adapters::influx::tests::the_time_may_be_in_four_units | not the judge
+356 a full disk counts as a mistake of ours
+      library/src/door/sqlite.rs | door::sqlite::tests::only_trouble_with_the_place_may_be_waited_out | not the judge
+357 a cell with something wrong in it is read as 0
+      library/src/door/sqlite.rs | door::sqlite::tests::a_wrong_count_of_values_and_a_wrong_kind_are_refused | not the judge
+358 after an error the database stays in the middle of a look
+      library/src/door/sqlite.rs | door::sqlite::tests::a_crash_in_the_middle_ends_the_transaction_too | day 1: a word, answers
+359 the database may keep as much in memory as it wants
+      library/src/door/sqlite.rs | door::sqlite::tests::it_keeps_two_megabytes_of_a_file_in_memory_and_not_more | not the judge
+360 a file that somebody holds cannot even be opened
+      library/src/door/sqlite.rs | door::sqlite::tests::a_held_file_can_be_used_at_once_and_is_made_ready_when_it_is_free | not the judge
+361 getting ready waits for whoever holds the file
+      library/src/door/sqlite.rs | door::sqlite::tests::a_held_file_can_be_used_at_once_and_is_made_ready_when_it_is_free | not the judge
+362 after getting ready nobody waits for a file any more
+      library/src/door/sqlite.rs | door::sqlite::tests::a_held_file_can_be_used_at_once_and_is_made_ready_when_it_is_free | not the judge
+363 a save does not wait for the disk where it has to
+      library/src/door/sqlite.rs | door::sqlite::tests::a_held_file_can_be_used_at_once_and_is_made_ready_when_it_is_free | not the judge
+364 what a crash says gets onto the screen
+      library/src/steps.rs | steps::tests::only_the_place_of_a_crash_is_told | not the judge
+365 a script that is just being started keeps our lock
+      library/src/door/system.rs | notebook::file::tests::whoever_ends_leaves_no_lock_behind | not the judge
+366 nobody notices that the end of children is ignored
+      library/src/door/system.rs | adapters::program::tests::when_nobody_would_hear_how_it_ended_nothing_is_started | not the judge
+367 a closed terminal ends a program that was started to outlive it
+      library/src/door/system.rs | started_for_a_life_without_its_terminal_it_goes_on_when_that_is_closed | not the judge
+368 the minutes of a time zone are dropped, so +05:30 is written as +05:00
+      library/src/door/system.rs | with_a_time_that_has_not_come_yet_nothing_is_deleted | not the judge
+369 a lock that is free a moment later stops the start
+      library/src/notebook/file.rs | notebook::file::tests::whoever_ends_leaves_no_lock_behind | not the judge
+370 two who ask for the health at the same time take each other for our program
+      library/src/notebook/file.rs | notebook::file::tests::whoever_only_looks_sees_who_has_it_and_is_in_nobodys_way | not the judge
+371 whoever asks for the health can keep a program from starting
+      library/src/notebook/file.rs | notebook::file::tests::whoever_only_looks_sees_who_has_it_and_is_in_nobodys_way | not the judge
+372 a notebook that was deleted while the program runs never comes back
+      library/src/notebook/file.rs | notebook::file::tests::whoever_deletes_it_gets_it_back_with_the_next_word | day 2: heard, asked, looks, health …
+373 a copy that was put back is newer than what the program writes
+      library/src/notebook/file.rs | notebook::file::tests::whoever_deletes_it_gets_it_back_with_the_next_word | not the judge
+374 nobody notices that another program has taken the notebook
+      library/src/look/desk.rs | look::tests::a_running_program_takes_back_its_place_or_ends | not the judge
+375 "node-1-12" and "node-11-2" are the same name
+      library/src/names.rs | names::tests::only_what_does_not_matter_is_dropped | day 1: series (table)
+376 letters outside of a to z do not count in a name
+      library/src/names.rs | names::tests::only_what_does_not_matter_is_dropped | day 2: series (table)
+377 a name may contain a new line
+      library/src/names.rs | names::tests::a_name_from_outside_is_one_short_line | day 4: answers, said (table), totals (table), names (table) …
+378 for a connection, capital and small letters make different names
+      library/src/names.rs | names::tests::only_what_does_not_matter_is_dropped | day 1: answers, series (table)
+379 the fields of a message are not explained
+      library/src/legend.rs | legend::tests::each_field_of_an_answer_is_explained_and_nothing_else | not the judge
+380 the words of the evidence are not explained
+      library/src/legend.rs | legend::tests::no_word_of_a_fixed_list_is_left_out | not the judge
+381 program: whoever has lost the book to another program still says "Goodbye."
+      app/src/main.rs | a_second_program_never_looks_next_to_the_first_one | not the judge
+382 program: a card also tells what has not come yet
+      app/src/main.rs | a_second_program_never_looks_next_to_the_first_one | not the judge
+383 program: what has been told ahead of its time can be deleted
+      app/src/main.rs | a_second_program_never_looks_next_to_the_first_one | not the judge
+384 program: a time that ends before it begins gets a card
+      app/src/main.rs | a_question_with_a_name_that_nobody_has_is_refused | not the judge
+385 program: a misspelled system looks like one that nobody asked
+      app/src/main.rs | a_question_with_a_name_that_nobody_has_is_refused | not the judge
+386 program: forget keeps nothing at all, whatever time is given
+      app/src/main.rs | what_is_older_than_that_goes_from_both_files | not the judge
+387 program: forget empties the book when the time has not come yet
+      app/src/main.rs | a_second_program_never_looks_next_to_the_first_one | not the judge
+388 program: forget leaves the rows of those who come and go
+      app/src/main.rs | what_is_older_than_that_goes_from_both_files | not the judge
+389 program: a change with decimals is read as a whole number
+      app/src/main.rs | a_change_is_meant_as_the_number_is_written | not the judge
+390 program: health ends with 0 although nobody looks
+      app/src/main.rs | they never end | not the judge
+391 program: it does not hear how a script ends when its starter ignores that
+      app/src/main.rs | whoever_starts_it_may_ignore_the_end_of_children | not the judge
+392 program: a system written in another way is taken without a word
+      app/src/main.rs | a_question_with_a_name_that_nobody_has_is_refused | not the judge
+393 program: forget says that everything is kept from the time that was asked for
+      app/src/main.rs | what_is_older_than_that_goes_from_both_files | not the judge
+394 program: check ends with 0 although a number is missing
+      app/src/check.rs | check_tells_what_is_missing_and_how_old_it_is_and_ends_with_1 | not the judge
+395 program: check says nothing about lines that were not used
+      app/src/check.rs | check_tells_what_is_missing_and_how_old_it_is_and_ends_with_1 | not the judge
+396 program: check says nothing about a client without a number
+      app/src/check.rs | check_tells_what_is_missing_and_how_old_it_is_and_ends_with_1 | not the judge
+397 program: check does not say how many more are missing
+      app/src/check.rs | check_tells_what_is_missing_and_how_old_it_is_and_ends_with_1 | not the judge
+398 program: the loop waits for a screen that stands still
+      app/src/screen.rs | they never end | not the judge
+399 program: at its end it waits for ever for the screen
+      app/src/screen.rs | a_screen_that_stands_still_holds_up_nobody | not the judge
+400 program: whoever has read enough of an answer gets an error
+      app/src/screen.rs | screen::tests::an_answer_that_cannot_be_written_is_no_answer_but_a_reader_may_have_had_enough | not the judge
+401 program: an answer that cannot be written is passed over in silence
+      app/src/screen.rs | screen::tests::an_answer_that_cannot_be_written_is_no_answer_but_a_reader_may_have_had_enough | not the judge
+402 program: telling of a crash can crash itself
+      app/src/screen.rs | screen::tests::a_crash_that_was_caught_ends_nothing_also_when_nobody_can_see_the_screen | not the judge
+403 program: "come and go" without a place for the rows is accepted
+      app/src/settings.rs | without_a_place_for_the_rows_nothing_begins | not the judge
+404 program: a mistake in the settings shows their text
+      app/src/settings.rs | settings_that_are_not_understood_never_show_their_text | not the judge
+405 program: the time for a mail program in the settings does not count
+      app/src/settings.rs | the_program_for_the_messages_gets_the_time_of_the_settings | not the judge
+406 program: a look may wait a fifth of its pace for the mail program, however long that is
+      app/src/settings.rs | settings::tests::a_look_waits_for_the_message_program_a_fifth_of_its_pace_and_two_seconds_at_the_most | not the judge
+407 program: a mail program may get no time at all
+      app/src/settings.rs | settings::tests::a_message_program_without_any_time_is_refused | not the judge
+408 program: the looks wait for a mail program, and nobody counts that
+      app/src/settings.rs | settings::tests::a_look_waits_for_the_message_program_a_fifth_of_its_pace_and_two_seconds_at_the_most | not the judge
+409 program: a number may be a thousand times older than the settings say
+      app/src/settings.rs | check_tells_what_is_missing_and_how_old_it_is_and_ends_with_1 | not the judge
+410 program: a value is read from the field with its own name, though the settings name another one
+      app/src/settings.rs | what_the_settings_say_about_transforms_is_done | not the judge
+411 transform: half a step is rounded towards zero
+      library/src/transform/compute.rs | transform::compute::tests::a_new_number_out_of_others_is_exact | not the judge
+412 transform: a number that goes in and is missing counts as 0
+      library/src/transform/compute.rs | transform::compute::tests::without_all_that_it_needs_there_is_no_number_and_the_reason_stays_the_same | day 5: heard, health, answers, said (table) …
+413 transform: the decimals of what comes out are forgotten
+      library/src/transform/compute.rs | transform::compute::tests::a_new_number_out_of_others_is_exact | not the judge
+414 transform: a number that has no place is told as one that cannot be read
+      library/src/transform/compute.rs | transform::compute::tests::without_all_that_it_needs_there_is_no_number_and_the_reason_stays_the_same | not the judge
+415 transform: the second formula reads what the first one has made
+      library/src/transform/compute.rs | transform::compute::tests::all_formulas_read_the_line_as_it_was_before | not the judge
+416 transform: after a small minus the rounding goes the wrong way
+      library/src/transform/compute.rs | transform::compute::tests::a_new_number_out_of_others_is_exact | not the judge
+417 rule 45: whoever a transform left out looks as if it had not been in the answer
+      library/src/transform/honest.rs | transform::tests::a_filter_is_allowed_and_counted | day 1: said (table), pieces (table), looks (table)
+418 rule 45: a number that a transform took away looks as if the source had not given it
+      library/src/transform/honest.rs | transform::tests::a_dropped_time_is_not_the_line_that_came_without_one | day 1: said (table), pieces (table), looks (table)
+419 rule 45: a number that our transform spoiled is told as one that cannot be read
+      library/src/transform/honest.rs | transform::tests::only_what_counts_now_can_be_unreadable | not the judge
+420 rule 45: a made value counts as not made although another line has it
+      library/src/transform/honest.rs | transform::tests::whose_fault_it_is_stays_right_in_the_corners | not the judge
+421 rule 45: a number that a new name lost is missed at the source
+      library/src/transform/honest.rs | transform::tests::with_new_names_nobody_says_who_was_left_out | not the judge
+422 rule 45: what two transforms lose of one line counts twice
+      library/src/transform/honest.rs | transform::tests::what_two_transforms_lose_of_one_line_counts_once | day 1: said (table), pieces (table), looks (table)
+423 rule 45: after a loss every later line about the same thing is thrown away
+      library/src/transform/honest.rs | transform::tests::what_two_transforms_lose_of_one_line_counts_once | not the judge
+424 rule 45: a number that came in between, and got lost, looks as if the source had not given it
+      library/src/transform/honest.rs | transform::tests::what_two_transforms_lose_of_one_line_counts_once | not the judge
+425 rule 45: a line that comes back older is no loss
+      library/src/transform/honest.rs | transform::tests::what_our_transform_loses_is_never_the_fault_of_the_source | not the judge
+426 rule 45: a value that comes back only from an older line is no loss
+      library/src/transform/honest.rs | transform::tests::what_our_transform_loses_is_never_the_fault_of_the_source | not the judge
+427 rule 45: an old line that nobody can read counts against a number of now
+      library/src/transform/honest.rs | transform::tests::only_what_counts_now_can_be_unreadable | not the judge
+428 rule 47: two programs that change nothing change what two lines disagree about
+      library/src/transform/honest.rs | transform::tests::whose_fault_it_is_stays_right_in_the_corners | not the judge
+429 rule 47: a line without a time gets old when a program hears of a number that we could not make
+      library/src/transform/honest.rs | transform::tests::whose_fault_it_is_stays_right_in_the_corners | not the judge
+430 rule 45: a value that one name has counts as made for all
+      library/src/transform/honest.rs | transform::tests::whose_fault_it_is_stays_right_in_the_corners | not the judge
+431 rule 45: two lines of a transform that do not agree are the fault of the source
+      library/src/transform/honest.rs | transform::tests::when_a_transform_makes_two_lines_disagree_it_is_not_the_source | not the judge
+432 rule 45: a source that did not agree with itself is the fault of the transform
+      library/src/transform/honest.rs | transform::tests::when_a_transform_makes_two_lines_disagree_it_is_not_the_source | not the judge
+433 rule 45: for a new name only its own lines can disagree
+      library/src/transform/honest.rs | transform::tests::when_a_transform_makes_two_lines_disagree_it_is_not_the_source | not the judge
+434 rule 46: a transform can say that the source had refused us
+      library/src/transform/honest.rs | transform::tests::a_transform_cannot_speak_for_the_source | day 5: answers, said (table), pieces (table), looks (table)
+435 rule 46: a transform can give numbers for somebody about whom the source gave only a word
+      library/src/transform/honest.rs | transform::tests::a_transform_cannot_speak_for_the_source | day 5: said (table)
+436 rule 46: whoever says why it has nothing loses its word
+      library/src/transform/honest.rs | transform::tests::a_transform_cannot_speak_for_the_source | day 1: said (table), pieces (table), looks (table)
+437 rule 47: a line without a time loses its number beside one with a time
+      library/src/transform/honest.rs | transform::tests::a_dropped_time_is_not_the_line_that_came_without_one | day 5: answers, said (table), pieces (table), totals (table) …
+438 rule 47: a time that was dropped counts as none, because another line came without one
+      library/src/transform/honest.rs | transform::tests::a_dropped_time_is_not_the_line_that_came_without_one | not the judge
+439 rule 47: a new number in a line without a time makes the line old
+      library/src/transform/honest.rs | transform::tests::a_dropped_time_is_not_the_line_that_came_without_one | not the judge
+440 rule 47: a number that moved to another series counts as from now
+      library/src/transform/honest.rs | transform::tests::a_dropped_time_is_not_the_line_that_came_without_one | not the judge
+441 rule 47: a sum without a time counts as fresh when one line had none
+      library/src/transform/honest.rs | transform::tests::a_new_name_is_as_old_as_the_oldest | not the judge
+442 rule 47: a time that a transform made up is believed
+      library/src/transform/honest.rs | transform::tests::a_number_does_not_get_younger_on_the_way | not the judge
+443 rule 47: a time that a sum made up is believed
+      library/src/transform/honest.rs | transform::tests::a_new_name_is_as_old_as_the_oldest | not the judge
+444 rule 47: without a time it is as new as the newest that its name came with
+      library/src/transform/honest.rs | transform::tests::a_number_does_not_get_younger_on_the_way | not the judge
+445 rule 47: a sum is as new as the newest that went in
+      library/src/transform/honest.rs | transform::tests::a_new_name_is_as_old_as_the_oldest | not the judge
+446 rule 47: an old number in a new line counts as new
+      library/src/transform/honest.rs | transform::tests::an_old_number_in_a_new_line_stays_old | not the judge
+447 rule 49: a new name that nobody announced is saved
+      library/src/transform/honest.rs | transform::tests::a_new_name_that_nobody_announced_does_not_count | day 3: said (table), pieces (table)
+448 rule 49: a new name that nobody announced is not told
+      library/src/transform/honest.rs | transform::tests::a_new_name_that_nobody_announced_does_not_count | day 3: said (table), pieces (table)
+449 rule 49: with new names, nothing out of something looks like nobody
+      library/src/transform/honest.rs | transform::tests::with_new_names_nobody_says_who_was_left_out | not the judge
+450 rule 49: with new names, whoever is missing looks as if the source had not named it
+      library/src/transform/honest.rs | transform::tests::with_new_names_nobody_says_who_was_left_out | not the judge
+451 rule 49: although nobody said that names are new, nobody is told who was left out
+      library/src/transform/honest.rs | transform::tests::a_filter_is_allowed_and_counted | day 1: said (table), pieces (table), looks (table)
+452 rule 45: a value that no transform made is missed at the source
+      library/src/transform/mod.rs | look::with_transforms::a_value_that_a_transform_makes_is_never_taken_from_the_source | not the judge
+453 rule 45: whoever comes first is to blame for a value that the next one makes
+      library/src/transform/mod.rs | look::with_transforms::outside_of_a_look_the_same_comes_of_it | not the judge
+454 rule 49: a made-up name of one transform goes into the next one
+      library/src/transform/mod.rs | look::with_transforms::outside_of_a_look_the_same_comes_of_it | not the judge
+455 rule 49: new names are forgotten when the source has only a word
+      library/src/transform/mod.rs | look::with_transforms::outside_of_a_look_the_same_comes_of_it | not the judge
+456 evidence: the line of a flowchart that cannot be read is one too small
+      library/src/transform/mod.rs | look::with_transforms::outside_of_a_look_the_same_comes_of_it | not the judge
+457 transform: a crash of the code of an app goes on into the look
+      library/src/transform/mod.rs | look::with_transforms::a_flowchart_of_an_app_that_breaks_is_named_too | not the judge
+458 evidence: the transforms are counted from 0
+      library/src/transform/mod.rs | transform::tests::how_it_broke_is_seen | not the judge
+459 evidence: the number that a transform ended with is lost
+      library/src/transform/mod.rs | transform::tests::how_it_broke_is_seen | not the judge
+460 transform: what the source says about a value that a transform makes is taken
+      library/src/transform/mod.rs | look::with_transforms::a_value_that_a_transform_makes_is_never_taken_from_the_source | not the judge
+461 transform: a value that nobody makes is only missed while it runs
+      library/src/transform/mod.rs | transform::tests::settings_that_cannot_work_are_refused | not the judge
+462 transform: a number may be used before it is made
+      library/src/transform/mod.rs | transform::tests::settings_that_cannot_work_are_refused | not the judge
+463 transform: a program does not hear of a number that we could not make
+      library/src/transform/json.rs | transform::tests::as_json::a_line_goes_out_and_comes_back_as_it_was | not the judge
+464 transform: true and false are no numbers
+      library/src/transform/json.rs | adapters::transform_program::tests::any_language_can_change_the_lines | not the judge
+465 transform: a very large number goes out as a number that others round
+      library/src/transform/json.rs | transform::tests::as_json::a_line_goes_out_and_comes_back_as_it_was | not the judge
+466 transform: a time that nobody can read goes out as no time
+      library/src/transform/json.rs | transform::tests::as_json::a_line_goes_out_and_comes_back_as_it_was | not the judge
+467 transform: a wrong name in what a program gives back is passed over in silence
+      library/src/transform/json.rs | transform::tests::as_json::what_other_languages_write_is_understood_and_nothing_is_guessed | not the judge
+468 transform: a program may use a word that is only ours
+      library/src/transform/json.rs | transform::tests::as_json::what_other_languages_write_is_understood_and_nothing_is_guessed | not the judge
+469 transform: the first try of new settings has a wrong clock
+      library/src/transform/once.rs | look::with_transforms::outside_of_a_look_the_same_comes_of_it | not the judge
+470 transform: the first try of new settings forgets new names after one more transform
+      library/src/transform/once.rs | look::with_transforms::outside_of_a_look_the_same_comes_of_it | not the judge
+471 transform: the first try of new settings leaves out the transforms
+      library/src/transform/once.rs | look::with_transforms::outside_of_a_look_the_same_comes_of_it | not the judge
+472 transform: the first try of new settings forgets that names are new
+      library/src/transform/once.rs | look::with_transforms::outside_of_a_look_the_same_comes_of_it | not the judge
+473 transform: a program may take twice its time
+      library/src/adapters/transform_program.rs | adapters::transform_program::tests::whatever_goes_wrong_has_its_own_word | not the judge
+474 transform: what a program printed counts although it ended badly
+      library/src/adapters/transform_program.rs | adapters::transform_program::tests::whatever_goes_wrong_has_its_own_word | not the judge
+475 transform: half a line at the end is passed over in silence
+      library/src/adapters/transform_program.rs | adapters::transform_program::tests::whatever_goes_wrong_has_its_own_word | not the judge
+476 transform: the time that a program may take is not counted
+      library/src/adapters/transform_program.rs | transforms_that_cannot_work_are_refused_before_anything_begins | not the judge
+477 rule 48: when a transform breaks, the numbers from before it are saved
+      library/src/look/source.rs | look::with_transforms::a_flowchart_of_an_app_that_breaks_is_named_too | not the judge
+478 rule 49: a look forgets that the names are new
+      library/src/look/source.rs | look::with_transforms::a_sum_with_a_new_name_is_expected_like_any_other | not the judge
+479 transform: only the first transform of a source runs
+      library/src/look/chart.rs | look::with_transforms::a_transform_that_breaks_costs_its_source_this_look_and_nobody_else | day 1: answers, said (table), pieces (table), totals (table) …
+480 transform: a look does not count the time of its transforms
+      library/src/look/mod.rs | look::with_transforms::a_look_has_time_for_its_transforms_or_it_does_not_begin | not the judge
+481 rule 45: a line that our transform left out does not count as ours
+      library/src/ask/sort.rs | transform::tests::what_our_transform_loses_is_never_the_fault_of_the_source | not the judge
+482 rule 45: what a transform lost counts as one more line that was not used
+      library/src/ask/sort.rs | transform::tests::a_filter_is_allowed_and_counted | day 1: said (table), pieces (table), looks (table)
+483 rule 45: a number that our transform could not make is told as one that cannot be read
+      library/src/ask/sort.rs | look::with_transforms::a_value_that_a_transform_makes_is_never_taken_from_the_source | not the judge
+484 program: `check` leaves out the transforms
+      app/src/check.rs | a_program_that_gives_new_names_says_so_in_the_settings | not the judge
+485 program: the settings say that names are new, and nobody hears it
+      app/src/settings.rs | a_program_that_gives_new_names_says_so_in_the_settings | not the judge
+486 program: a transform with no time at all is accepted
+      app/src/settings.rs | transforms_that_cannot_work_are_refused_before_anything_begins | not the judge
+487 program: a value that a transform makes is expected from the source
+      app/src/settings.rs | transforms_that_cannot_work_are_refused_before_anything_begins | not the judge
+488 program: a source may read more than it saves without a transform
+      app/src/settings.rs | transforms_that_cannot_work_are_refused_before_anything_begins | not the judge
