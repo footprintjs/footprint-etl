@@ -5,8 +5,8 @@ none**, with what was seen at that time. So the question "why is there nothing f
 Tuesday night, and nobody has to guess it later: no person and no LLM.
 
 Written in Rust. Each look is a flowchart of [footprint-rust](https://github.com/footprintjs/footprint-rust), and a recorder listens to
-its calls. **A study, not a product:** everything was tested with invented systems, on one Mac and on
-GitHub's Linux computers.
+its calls. **A study, not a product:** everything was tested with invented systems on one Mac, and the
+checks also run on Linux.
 
 ## Try it
 
