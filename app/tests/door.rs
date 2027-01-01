@@ -5,8 +5,8 @@ use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicBool, AtomicU16, AtomicU32, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
@@ -58,8 +58,26 @@ fn until(what: &str, mut is_so: impl FnMut() -> bool) {
         sleep(Duration::from_millis(20));
     }
 }
+/// A port for the program, which takes it a moment later, and again after each new start.
+/// Normally a computer gives ports from 32768 on to whoever asks for any. One from there can be gone by then, so ours come from below.
+/// Whoever holds the first port of a block has the whole block, also beside other runs of these checks.
 fn free() -> SocketAddr {
-    TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap()
+    const BLOCK: u16 = 100;
+    static OURS: OnceLock<TcpListener> = OnceLock::new();
+    static NEXT: AtomicU16 = AtomicU16::new(1);
+    let held = OURS.get_or_init(|| (20_000..32_000).step_by(BLOCK.into()).find_map(|port| TcpListener::bind(("127.0.0.1", port)).ok()).expect("a block of ports"));
+    let mut at = held.local_addr().unwrap();
+    let first = at.port();
+    loop {
+        let next = NEXT.fetch_add(1, Ordering::Relaxed);
+        assert!(next < BLOCK, "these checks need a larger block");
+        at.set_port(first + next);
+        // Somebody else may have used one of them for long. We only knock: a port that we open, if only for a moment, can go along
+        // to a program that another check starts right then, and that one keeps it.
+        if TcpStream::connect(at).is_err() {
+            return at;
+        }
+    }
 }
 /// Nothing: nobody answered.
 fn say(at: SocketAddr, text: &str) -> Option<String> {

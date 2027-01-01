@@ -38,10 +38,32 @@ def say(text):
     SAID.append(text)
 
 
+def hold(port):
+    """Nothing when somebody has it."""
+    one = socket.socket()
+    try:
+        one.bind(("127.0.0.1", port))
+        one.listen()
+        return one
+    except OSError:
+        one.close()
+
+
+HELD = []  # the first port of our block. Whoever holds it has the whole block.
+
+
 def free_port():
-    with socket.socket() as one:
-        one.bind(("127.0.0.1", 0))
-        return one.getsockname()[1]
+    """The program takes it a moment later, and again after each new start. Normally a computer gives ports from 32768 on to whoever asks for any, so ours come from below."""
+    if not HELD:
+        HELD.append(next(one for one in map(hold, range(20000, 32000, 100)) if one))
+    first = HELD[0].getsockname()[1]
+    for port in range(first + len(HELD), first + 100):
+        HELD.append(None)
+        one = hold(port)
+        if one:
+            one.close()
+            return port
+    raise SystemExit("the judge needs a larger block of ports")
 
 
 def sum_of(body):

@@ -32,8 +32,8 @@ Linux means one with glibc 2.28 or newer: RHEL 8, Debian 10, Ubuntu 20.04 and wh
 on AlmaLinux 8 and 9, Debian 12 and Ubuntu 22.04 (Intel) or Ubuntu 24.04 (ARM), and on macOS 15. Write the name of yours into the first line:
 
 ```bash
-name=footprint-etl-0.1.0-linux-x86_64
-page=https://github.com/footprintjs/footprint-etl/releases/download/v0.1.0
+name=footprint-etl-0.1.1-linux-x86_64
+page=https://github.com/footprintjs/footprint-etl/releases/download/v0.1.1
 curl -fLO $page/$name.tar.gz -O $page/SHA256SUMS
 ```
 

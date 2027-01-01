@@ -22,7 +22,9 @@ python3 -IB packaging/licences.py > "target/packages/$name/LICENCES-OF-OTHERS.tx
 rust="$(rustc --print sysroot)/share/doc/rust/COPYRIGHT-library.html"
 if [ -f "$rust" ]; then
   cp "$rust" "target/packages/$name/LICENCES-OF-RUST.html"
+  python3 -IB packaging/rust_library.py "$rust" >> "target/packages/$name/LICENCES-OF-OTHERS.txt"
 else
+  python3 -IB packaging/rust_library.py >> "target/packages/$name/LICENCES-OF-OTHERS.txt"
   echo 'this compiler came without the licences of its library: do not give this package to anybody' >&2
   test -z "${CI:-}"
 fi
