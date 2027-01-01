@@ -782,7 +782,7 @@ fn a_running_program_takes_back_its_place_or_ends() {
     let world = little(vec![Box::new(good)]);
     let (book, notes) = (world.folder.path("facts.db"), world.folder.path("facts.db.notes"));
     let taken = Some(format!("another program is writing into {}", book.display()));
-    let health = || Health::of(&notes, &world.time.clocks()).map(|h| (h.looks, h.last_sign_s_ago)).unwrap();
+    let health = || Health::of(&notes, || world.time.clocks()).map(|h| (h.looks, h.last_sign_s_ago)).unwrap();
     let mut one = world.open(1_000_000).unwrap();
     assert_eq!(looks(&mut one, 2), [None; 2]);
     std::fs::remove_file(&notes).unwrap();
@@ -1192,4 +1192,18 @@ fn only_a_look_that_asked_somebody_says_when_our_last_look_was() {
     assert_eq!(looked(&one), Some(first));
     looks(&mut one, 1);
     assert_eq!(looked(&one), Some(first + 20));
+}
+
+/// Somebody asks while a look is being noted. Finding: the clocks were read first, and the newer note looked like another start of the computer.
+#[test]
+fn whoever_asks_for_the_health_reads_the_notebook_before_the_clocks() {
+    let world = little(vec![Box::new(good)]);
+    let mut one = world.open(100).unwrap();
+    looks(&mut one, 1);
+    let health = Health::of(&world.folder.path("facts.db.notes"), || {
+        looks(&mut one, 1);
+        world.time.clocks()
+    });
+    let health = health.unwrap();
+    assert!(health.looks && health.last_sign_s_ago >= Some(10), "{health:?}");
 }

@@ -127,7 +127,7 @@ impl Stage<'_> {
     }
     /// Another program asks whether ours still looks. It has only the notebook for that.
     pub fn ask_health(&self) {
-        let health = Health::of(&self.folder.join("facts.db.notes"), &self.clocks()).expect("the notes can be read");
+        let health = Health::of(&self.folder.join("facts.db.notes"), || self.clocks()).expect("the notes can be read");
         self.note("health.jsonl", json!({"t": self.now(), "health": health}));
     }
 

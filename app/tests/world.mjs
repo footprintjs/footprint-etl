@@ -7,7 +7,7 @@ export const file = (name) => readFileSync(new URL(`../src/show/page/${name}`, i
 export const legend = {
   calm: ['nothing_yet', 'packed'],
   kind: {
-    nothing_yet: { why: 'nothing_yet', says: 'nothing has come so far' }, never_came: { why: 'nothing_yet', says: 'it has never come' }, old: { why: 'old', says: 'too old' },
+    nothing_yet: { why: 'nothing_yet', says: 'no new whole round' }, never_came: { why: 'nothing_yet', says: 'it has never come' }, old: { why: 'old', says: 'too old' },
     door_closed: { why: 'door', says: 'our door was closed' }, not_noted: { why: 'door', says: 'we could not write it down' }, not_kept: { why: 'door', says: 'there was too much to keep' },
     not_there: { why: 'not_there', says: 'it was not in the answer' }, no_answer_yet: { why: 'wait', says: 'the database has not answered so far' }, not_allowed: { why: 'login', says: 'it refused the login' },
   },
@@ -17,7 +17,7 @@ export const legend = {
 // Since then the script was missed, in seconds.
 const DUE = 5000;
 export const round = (change) => ({ from: 1000, until: 2000, count: 2, lines: 10, not_taken: 0, slowest_ms: 7, means: null, ours: false, passes: [], ...change });
-export const script = (change) => ({ name: 'disks', every_s: 300, late_after_s: 660, state: 'fine', is_back: false, was_due: DUE * 1000, waits: 0, waits_s: null, silent_s: 1, rounds: [round()], ...change });
+export const script = (change) => ({ name: 'disks', every_s: 300, late_after_s: 660, state: 'fine', is_back: false, is_held: false, was_due: DUE * 1000, waits: 0, waits_s: null, silent_s: 1, rounds: [round()], ...change });
 // How many troubles it has, and since when: [kind, second, how many]. When nothing at all came, that is the one.
 export const BEFORE = DUE - 1, AFTER = DUE;
 const troubles = ({ came, troubles: all = [] }) => (typeof all === 'number' ? [[came?.seen?.kind ?? 'not_there', AFTER, all]] : all).map(([kind, since, n]) => ({ kind, since, n }));

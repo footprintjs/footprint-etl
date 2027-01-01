@@ -88,6 +88,13 @@ impl Drop for Journal {
         }
     }
 }
+/// Could the door add a note to these? It makes them when there are none.
+pub(super) fn takes_a_note(folder: &Path) -> std::io::Result<()> {
+    match OpenOptions::new().append(true).open(folder.join(NOTES)) {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error),
+        _ => Ok(()),
+    }
+}
 const NOTES: &str = "passes.jsonl";
 const OLDER: &str = "passes.old.jsonl";
 /// When the notes are as long as this, a new file begins. One older one stays.

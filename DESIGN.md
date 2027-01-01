@@ -635,12 +635,15 @@ from elsewhere can read it with somebody's browser. The page loads nothing from 
 does not come, its missing numbers stand under it, and not beside it. A database that does not answer is a trouble of the database, and
 not of each script that waits for it. What has not come so far, right after the beginning, is no trouble.
 **What is over is over, and nothing else is:** when a script comes again, or the database answers again, what our last look said about that
-silence is no news any more, and the page says that our next look reads it. So the notebook writes down when our last look was, and only what
-came after that can be news. **And nothing is the cause of what was missing before it.** Each trouble has the time at which it was noticed first.
-A script that does not come, a database that lets it wait and a closed door can only explain what began after the script should have come
-again. Whoever was missing earlier keeps a line of its own, also when its whole source is missing by now. And whoever was not in an
-answer that came is missing for another reason in any case. A limit: one that stops coming in the last round before such a silence is not
-noticed before it, so it hangs under it until the script comes again.
+silence is no news any more, and the page says that our next look reads it. So the notebook writes down when our last look was, and only
+what came after that can be news. **And nothing is the cause of what was missing before it.** Each trouble has the time at which it was
+noticed first. A script that does not come, a database that lets it wait and a closed door can only explain what began after the script
+should have come again, counted from when its last lines came, and not from when the database answered. After a long wait the numbers are
+too old already, so that is part of the wait until the next round. The same holds while a script is sending and its answer is not late.
+Whoever was missing earlier keeps a line of its own, also when its whole source is missing by now. And whoever was not in an answer that
+came is missing for another reason in any case. Two limits: one that stops so shortly before a silence that our looks did not miss it
+before, hangs under it until the script comes again. That is about two rounds and the time between two looks. And the page keeps 30 rounds
+of each script. When more of them lie between two looks, which `setup` never writes, a pause that is over can stay red until the next look.
 
 What the page says, and whom it blames, stands in a file without any page in it (`app/src/show/page/says.js`). So it has stories of its
 own that check it (`app/tests/page.mjs`), and planted mistakes like everything else. That the red gets onto the page is checked with a page

@@ -223,7 +223,7 @@ fn ask(app: &App, about: &[&str], question: impl FnOnce(&View, Option<&RowsReade
 fn health(app: &App) -> Result<ExitCode, String> {
     let mut path = app.book.clone().into_os_string();
     path.push(".notes");
-    let health = Health::of(Path::new(&path), &RealTime::default().clocks()).map_err(|e| format!("the notes cannot be read: {}", e.kind()))?;
+    let health = Health::of(Path::new(&path), || RealTime::default().clocks()).map_err(|e| format!("the notes cannot be read: {}", e.kind()))?;
     answer(format_args!("{:#}", json!(health)))?;
     Ok(ExitCode::from(u8::from(!health.looks)))
 }

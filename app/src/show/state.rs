@@ -63,12 +63,11 @@ impl<'a> State<'a> {
         let is_quiet = door.as_ref().is_some_and(|door| is == Is::Open && door.is_silent(clocks.wall));
         self.quiet = is_quiet.then(|| self.quiet.unwrap_or_else(Instant::now));
         let cannot_write = is_quiet && pass.zip(self.scripts.first()).is_some_and(|(pass, (name, rhythm, _))| pass.at_the_door(name, *rhythm).cannot_keep().is_some());
-        // Right after the computer slept, its next sign is only still to come.
-        let no_sign = cannot_write || self.quiet.is_some_and(|since| since.elapsed() > WAKES);
+        let no_sign = cannot_write || gives_no_sign(self.quiet.map(|since| since.elapsed()));
         // When the door is closed, nobody waits there any more. And while we cannot write, nobody knows how long ago it ended.
         let is_lost = is != Is::Open || pass.is_some_and(|pass| self.scripts.iter().any(|(name, rhythm, _)| self.waits_long(name, *rhythm, clocks.wall) && pass.at_the_door(name, *rhythm).cannot_keep().is_some()));
         let waits = |name: &str| self.notes.iter().flat_map(Notes::in_the_middle).filter(|begun| !is_lost && begun.from.as_deref() == Some(name)).map(|begun| begun.at).collect::<Vec<_>>();
-        let health = Health::of(&beside(&self.app.book, ".notes"), &clocks);
+        let health = Health::of(&beside(&self.app.book, ".notes"), || self.time.clocks());
         let look = LastLook::of(&beside(&self.app.book, ".notes")).unwrap_or_default();
         let value = json!({
             "now": clocks.wall,
@@ -145,6 +144,10 @@ impl<'a> State<'a> {
         Some(json!({"name": source.name, "values": values, "last": things}))
     }
 }
+/// `quiet`: for so long this screen has seen no sign. Right after the computer slept, the next one is only still to come.
+fn gives_no_sign(quiet: Option<Duration>) -> bool {
+    quiet.is_some_and(|time| time > WAKES)
+}
 fn beside(path: &Path, ending: &str) -> PathBuf {
     let mut path = path.as_os_str().to_owned();
     path.push(ending);
@@ -159,11 +162,18 @@ fn is_back(rhythm: Rhythm, rounds: &Rounds, is_new: &dyn Fn(&Round) -> bool) -> 
 }
 /// When it should have come next, as far as our last look could know. What was missing before that is not missing because it does not
 /// come. Nothing: no round is known from before that look.
+///
+/// A number gets old from when it came, and not from when the database answered.
 fn was_due(rhythm: Rhythm, rounds: &Rounds, is_new: &dyn Fn(&Round) -> bool) -> Option<i64> {
     let before = rounds.all.iter().rev().find(|round| !is_new(round));
     // Those that were before the oldest one may only be forgotten.
     let known = before.or(rounds.all.front().filter(|_| rounds.all.len() >= ROUNDS))?;
-    Some(known.until + rhythm.0 - rhythm.0 / 10)
+    let came = known.passes.iter().map(|done| done.begun.at).max().unwrap_or(known.from);
+    Some(came + rhythm.0 - rhythm.0 / 10)
+}
+/// The database let its last round wait for so long that the numbers in it can be too old by now. Its next round brings new ones.
+fn is_held(rhythm: Rhythm, rounds: &Rounds) -> bool {
+    rounds.all.back().is_some_and(|last| last.slowest > rhythm.together())
 }
 /// `door`: and whether it is open and gives no sign of life. `waits`: when those came that still wait for an answer. `looked`: in which second our last look began.
 fn script(name: &str, rhythm: Rhythm, rounds: &Rounds, waits: &[i64], door: Option<(&Opened, bool)>, looked: Option<i64>, now: i64) -> Value {
@@ -193,7 +203,7 @@ fn script(name: &str, rhythm: Rhythm, rounds: &Rounds, waits: &[i64], door: Opti
         Some(_) => "fine",
     };
     json!({
-        "name": name, "every_s": rhythm.0 / 1000, "late_after_s": rhythm.oldest() / 1000, "state": state, "is_back": state == "fine" && is_back(rhythm, rounds, &is_new), "was_due": was_due(rhythm, rounds, &is_new),
+        "name": name, "every_s": rhythm.0 / 1000, "late_after_s": rhythm.oldest() / 1000, "state": state, "is_back": state == "fine" && is_back(rhythm, rounds, &is_new), "is_held": is_held(rhythm, rounds), "was_due": was_due(rhythm, rounds, &is_new),
         "waits": waits.len(), "waits_s": oldest.map(|ms| ms.max(0) / 1000),
         "silent_s": silent.map(|ms| ms.max(0) / 1000),
         "rounds": rounds.all.iter().map(round).collect::<Vec<_>>(),
@@ -316,17 +326,27 @@ mod tests {
     #[test]
     fn since_when_it_was_missed() {
         let open = door("due", &[(0, 62_000)], true);
-        let was_due = |ends: &[i64], looked: Option<i64>| {
+        let all = |passes: &[(i64, i64)], looked: Option<i64>| {
             let mut rounds = Rounds::new(RHYTHM, ROUNDS);
-            for at in ends {
-                rounds.add(Done { begun: Begun { id: at.to_string(), from: None, at: *at, lines: Some(1), bytes: 1 }, took: Took::Yes, code: None, ms: 0, copy: true });
+            for (at, ms) in passes {
+                rounds.add(Done { begun: Begun { id: at.to_string(), from: None, at: *at, lines: Some(1), bytes: 1 }, took: Took::Yes, code: None, ms: *ms, copy: true });
             }
-            script("x", RHYTHM, &rounds, &[], Some((&open, false)), looked, 62_000)["was_due"].as_i64()
+            script("x", RHYTHM, &rounds, &[], Some((&open, false)), looked, 62_000)
         };
+        let was_due = |ends: &[i64], looked| all(&ends.iter().map(|at| (*at, 0)).collect::<Vec<_>>(), looked)["was_due"].as_i64();
         // A tenth earlier than its rhythm says: nobody comes to the thousandth.
         assert_eq!([Some(25), Some(35), None].map(|looked| was_due(&[10_000, 20_000, 30_000], looked)), [Some(29_000), Some(39_000), Some(39_000)], "our last look knew nothing of the third one");
         assert_eq!([was_due(&[], Some(25)), was_due(&[30_000], Some(25))], [None, None]);
         let many: Vec<i64> = (1..=ROUNDS as i64 + 5).map(|n| n * 10_000).collect();
         assert_eq!(was_due(&many, Some(25)), Some(69_000), "what came before the oldest one is only forgotten");
+        // The database answered after 30 seconds, and its numbers are so old already. The last part of a round counts.
+        let held = |passes: &[(i64, i64)]| { let all = all(passes, Some(55)); (all["was_due"].as_i64(), all["is_held"] == true) };
+        assert_eq!(held(&[(10_000, 5), (20_000, 30_000), (22_000, 5)]), (Some(31_000), true));
+        assert_eq!([held(&[(20_000, 5001)]), held(&[(20_000, 5000)]), held(&[(10_000, 9000), (30_000, 5)])].map(|(_, is_held)| is_held), [true, false, false]);
+    }
+
+    #[test]
+    fn a_door_needs_a_moment_after_a_sleep() {
+        assert_eq!([None, Some(WAKES), Some(WAKES + Duration::from_millis(1))].map(gives_no_sign), [false, false, true]);
     }
 }

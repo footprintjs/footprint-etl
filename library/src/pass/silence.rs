@@ -1,5 +1,5 @@
 //! What is known about one script when it does not come. Before anybody blames it, our own door and our own folder are asked.
-use super::journal::{Copy, copies, copies_of};
+use super::journal::{Copy, copies, copies_of, takes_a_note};
 use super::opening::{Is, Opened};
 use super::rounds::Rhythm;
 use crate::ask::Failure;
@@ -66,7 +66,7 @@ impl AtTheDoor {
         }
         self.cannot_keep()
     }
-    /// Could the door write something down here: its copies, and its own signs of life? Nobody knows that without trying it.
+    /// Could the door write something down here: its copies, its own signs of life, and its notes? Nobody knows that without trying it.
     pub fn cannot_keep(&self) -> Option<Failure> {
         let tries = |folder: PathBuf| {
             let path = folder.join(".try");
@@ -74,7 +74,7 @@ impl AtTheDoor {
             let _ = fs::remove_file(path);
             end
         };
-        let end = tries(self.folder.join("copies")).and_then(|()| tries(self.folder.clone()));
+        let end = tries(self.folder.join("copies")).and_then(|()| tries(self.folder.clone())).and_then(|()| takes_a_note(&self.folder));
         end.err().map(|error| Failure::NotNoted { code: Some(error.raw_os_error().unwrap_or(0).into()) })
     }
 }
@@ -157,6 +157,21 @@ mod tests {
         mode(0o700);
         let refused = Some(Failure::NotNoted { code: Some(13) });
         assert_eq!(says, (refused.clone(), refused));
+    }
+
+    #[test]
+    fn notes_that_nobody_can_write_are_our_own_doing() {
+        let stage = Stage(Scratch::new("silence-notes"));
+        let _journal = stage.opens(0, 10);
+        let notes = stage.0.path("p/passes.jsonl");
+        let mode = |mode| fs::set_permissions(&notes, fs::Permissions::from_mode(mode)).unwrap();
+        mode(0o400);
+        let says = stage.at(10).cannot_keep();
+        mode(0o600);
+        assert_eq!((says, stage.at(10).cannot_keep()), (Some(Failure::NotNoted { code: Some(13) }), None));
+        fs::remove_file(&notes).unwrap();
+        assert_eq!(stage.at(10).cannot_keep(), None, "nobody has needed them so far");
+        assert!(!notes.exists(), "whoever only asks makes none");
     }
 
     /// This file takes nothing, like a disk that is full. Only Linux has it.

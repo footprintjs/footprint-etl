@@ -90,7 +90,6 @@ fn database_that_can_hang() -> (SocketAddr, Arc<Mutex<Vec<String>>>, Arc<AtomicB
     let (theirs, hangs) = (came.clone(), Arc::new(AtomicBool::new(false)));
     let still = hangs.clone();
     std::thread::spawn(move || {
-        let mut waiting = vec![];
         for mut stream in listener.incoming().map_while(Result::ok) {
             let (mut text, mut piece) = (vec![], [0; 4096]);
             // Each request of these checks is small, and says how long it is.
@@ -100,7 +99,14 @@ fn database_that_can_hang() -> (SocketAddr, Arc<Mutex<Vec<String>>>, Arc<AtomicB
                 if let Some((_, body)) = heard.split_once("\r\n\r\n").filter(|(head, body)| body.len() >= length(head)) {
                     theirs.lock().unwrap().push(body.into());
                     if still.load(Ordering::Relaxed) {
-                        waiting.push(stream);
+                        // It answers when it does not hang any more.
+                        let still = still.clone();
+                        std::thread::spawn(move || {
+                            while still.load(Ordering::Relaxed) {
+                                sleep(Duration::from_millis(20));
+                            }
+                            let _ = stream.write_all(b"HTTP/1.1 204 No Content\r\n\r\n");
+                        });
                         break;
                     }
                     let _ = stream.write_all(b"HTTP/1.1 204 No Content\r\n\r\n");
@@ -429,6 +435,35 @@ fn a_silence_is_not_the_cause_of_what_was_missing_before() {
     let all = seen["sources"][0]["troubles"].as_array().unwrap();
     assert!(all.len() == 2 && all[0]["since"] == json!(first) && all[1]["since"].as_i64() > Some(first), "{seen}");
     assert!(seen["the_first_of_them"].as_array().unwrap().iter().any(|t| t["who"] == "load / c"), "{seen}");
+}
+
+/// Finding: when the database had answered after a long time and the script did not come again, each system was missing "for a reason of its own".
+#[test]
+fn whoever_gets_old_while_the_database_hangs_has_no_reason_of_its_own() {
+    let (base, _, hangs) = database_that_can_hang();
+    let (folder, door, screen) = ready(base);
+    folder.settings(|s| s["pass"]["scripts"][0]["every_s"] = json!(1));
+    let running = folder.up();
+    until("the door is open", || TcpStream::connect(door).is_ok());
+    let all = "load,node=a cpu=1\nload,node=b cpu=2\nload,node=c cpu=3";
+    save(door, all).unwrap();
+    until("there is a copy", || folder.says(&["learn", "etl/settings.json"]).1.contains("\"load\" has 3 things"));
+    drop(running);
+    let _running = folder.up();
+    let now = || data(screen, "/now");
+    until("everybody is there", || save(door, all).is_some() && now()["sources"][0]["came"]["value"] == 3);
+    hangs.store(true, Ordering::Relaxed);
+    let mut script = TcpStream::connect(door).unwrap();
+    script.write_all(format!("POST /from/disks/api/v2/write HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: {}\r\n\r\n{all}", all.len()).as_bytes()).unwrap();
+    until("everything is too old", || now()["scripts"][0]["state"] == "hangs" && !kinds(&now()).is_empty());
+    sleep(Duration::from_secs(2));
+    hangs.store(false, Ordering::Relaxed);
+    until("it has answered", || now()["scripts"][0]["state"] == "fine");
+    assert_eq!(now()["scripts"][0]["is_held"], true);
+    until("the script does not come again", || now()["scripts"][0]["state"] == "late");
+    let seen = now();
+    let (due, troubles) = (seen["scripts"][0]["was_due"].as_i64().unwrap(), seen["sources"][0]["troubles"].as_array().unwrap());
+    assert!(!troubles.is_empty() && troubles.iter().all(|one| one["since"].as_i64().unwrap() * 1000 >= due), "{due}: {}", seen["sources"][0]);
 }
 
 /// The door's process stands still. Nobody else can see that, and nothing looks well because of it.

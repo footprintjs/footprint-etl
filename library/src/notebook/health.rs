@@ -50,12 +50,13 @@ impl LastLook {
     }
 }
 impl Health {
-    /// Ask the notebook at this place. `now`: the clocks of this computer.
-    pub fn of(notebook: &Path, now: &Clocks) -> std::io::Result<Self> {
+    /// Ask the notebook at this place. `clocks`: what the clocks of this computer show. They are read after the notebook. Otherwise a note
+    /// that somebody wrote in between would come from later than now, as after another start of the computer.
+    pub fn of(notebook: &Path, clocks: impl FnOnce() -> Clocks) -> std::io::Result<Self> {
         let Seen { text, is_held } = NotebookFile::read(notebook)?;
         // Without notes nobody ever looked.
         let notes: Notes = text.and_then(|text| serde_json::from_slice(&text).ok()).unwrap_or_default();
-        Ok(notes.health(now, is_held))
+        Ok(notes.health(&clocks(), is_held))
     }
 }
 impl Notes {

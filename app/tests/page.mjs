@@ -75,6 +75,22 @@ const stories = {
     const all = red({ scripts: [script({ is_back: true })], sources: [load({ troubles: 1, came: gone('old') }), saved()], troubles: 1 });
     assert.deepEqual([all.boxes, all.count], ['', 0]);
   },
+  'a database that has answered only now has no new numbers'() {
+    const all = red({ scripts: [script({ is_held: true })], sources: [load({ troubles: [['old', AFTER, 3]], came: { value: 0 } }), saved()], troubles: 3 });
+    assert.deepEqual([all.boxes, all.count], ['', 0]);
+    assert.match(page.sourceAnswer(load({ troubles: [['old', AFTER, 3]], came: { value: 0 } })).text, /answered only now/);
+    page.tell(world({ scripts: [script({ is_back: true })] }), legend);
+    assert.match(page.sourceAnswer(load({ troubles: [['old', AFTER, 3]], came: { value: 0 } })).text, /come again/);
+  },
+  'whoever is sending right now has come, and nothing is taken so far'() {
+    const sending = script({ waits: 1, waits_s: 1 }), old = { troubles: [['old', AFTER, 3]], came: { value: 0 } };
+    const all = red({ scripts: [sending], sources: [load(old), saved()], troubles: 3 });
+    assert.deepEqual([all.boxes, all.count], ['', 0]);
+    assert.match(page.sourceAnswer(load(old)).text, /^it is sending right now/);
+    assert.deepEqual([sending, script({ state: 'waiting', rounds: [], waits: 1 }), script()].map(page.scriptSays), ['it is sending right now', 'it is sending right now', '10 lines taken, just now']);
+    // While the newest round goes on, its answer is not known. So that is what the page says, and not that nothing has come.
+    assert.deepEqual(page.sourceAnswer(saved({ came: gone('nothing_yet') })), { none: true, text: 'no new whole round' });
+  },
   'a script is blamed only for its own source'() {
     const ours = script({ name: 'clients', state: 'trouble', rounds: [round({ not_taken: 2, means: 'we could not send it on', ours: true })] }), late = script({ name: 'clients', state: 'late', silent_s: 900 });
     for (const [other, kind] of [[ours, 'not_kept'], [late, 'old']]) {
@@ -88,7 +104,8 @@ const stories = {
   'nothing is the cause of what was missing before it'() {
     // One is missing for itself, and then something happens to all the others.
     const c = (since) => [listed('load / c', 'old', since)];
-    const silences = [[{ state: 'late', silent_s: 900 }, 'disks'], [{ state: 'never', rounds: [] }, 'disks'], [{ state: 'hangs', waits: 1, waits_s: 90 }, 'Your InfluxDB'], [{ state: 'closed' }, 'The door', { open: false }], [{ is_back: true }, '']];
+    const silences = [[{ state: 'late', silent_s: 900 }, 'disks'], [{ state: 'never', rounds: [] }, 'disks'], [{ state: 'hangs', waits: 1, waits_s: 90 }, 'Your InfluxDB'], [{ state: 'closed' }, 'The door', { open: false }], [{ state: 'hidden' }, 'The door', { open: true, no_sign: true }], [{ is_back: true }, ''], [{ is_held: true }, ''], [{ waits: 1, waits_s: 1 }, ''],
+      [{ state: 'trouble', is_held: true, rounds: [round({ not_taken: 2, means: 'it did not answer' })] }, 'disks']];
     for (const [change, who, door = { open: true }] of silences) {
       const of = (since, more = []) => red({ door, scripts: [script(change)], sources: [load({ troubles: [['old', since, 1], ...more], came: { value: 2 } }), saved()], troubles: 1 + sumOf(more), the_first_of_them: c(since) });
       const own = of(BEFORE), its = of(AFTER), both = of(BEFORE, [['old', AFTER, 2]]);
@@ -96,9 +113,15 @@ const stories = {
       assert.deepEqual([own.who, own.count], [and('load / c'), who ? 2 : 1], name);
       assert.deepEqual([its.who, its.count], [who, who ? 1 : 0], name);
       assert.deepEqual([both.who, both.count], [and('load / c'), who ? 2 : 1], name);
-      assert.match(own.what, change.state ? /it was missing before that, for a reason of its own/ : /it is too old/, name);
+      assert.match(own.what, change.state && change.state !== 'trouble' ? /it was missing before that, for a reason of its own/ : /it is too old/, name);
       assert.ok(own.boxes.split(' ').includes('load') && both.boxes.split(' ').includes('load'), name);
-      if (['late', 'never', 'hangs'].includes(change.state)) assert.deepEqual([own, its, both].map((one) => /(\d) things? (is|are) missing/.exec(one.what)?.[1]), [undefined, '1', '2'], name);
+      if (['late', 'never', 'hangs', 'trouble'].includes(change.state)) assert.deepEqual([own, its, both].map((one) => /(\d) things? (is|are) missing/.exec(one.what)?.[1]), [undefined, '1', '2'], name);
+    }
+    // How it goes with the database is about its rounds alone. So there the cause is never somebody else's.
+    for (const [change, who] of silences) {
+      const all = red({ scripts: [script(change)], sources: [load(), saved({ troubles: [['old', BEFORE, 1]], came: gone('old') })], troubles: 1, the_first_of_them: [{ ...listed('saved / disks', 'old', BEFORE), source: 'saved' }] });
+      if (change.state && change.state !== 'closed') assert.ok(!all.who.includes('saved'), `${JSON.stringify(change)}: ${all.who}`);
+      if (who === 'disks') assert.equal(all.who, 'disks');
     }
     // Without any round from before nobody can know better.
     assert.equal(red({ scripts: [script({ state: 'never', rounds: [], was_due: null })], sources: [load({ troubles: [['never_came', 1, 1]], came: gone('never_came') })], troubles: 1, the_first_of_them: [listed('load', 'never_came', 1)] }).who, 'disks');
