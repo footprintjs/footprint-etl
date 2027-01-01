@@ -59,7 +59,7 @@ fn until(what: &str, mut is_so: impl FnMut() -> bool) {
     }
 }
 /// A port for the program, which takes it a moment later, and again after each new start.
-/// A computer gives ports from 32768 on to whoever asks for any. One from there can be gone by then, so ours come from below.
+/// Normally a computer gives ports from 32768 on to whoever asks for any. One from there can be gone by then, so ours come from below.
 /// Whoever holds the first port of a block has the whole block, also beside other runs of these checks.
 fn free() -> SocketAddr {
     const BLOCK: u16 = 100;
@@ -72,8 +72,8 @@ fn free() -> SocketAddr {
         let next = NEXT.fetch_add(1, Ordering::Relaxed);
         assert!(next < BLOCK, "these checks need a larger block");
         at.set_port(first + next);
-        // Somebody else may have used one of them for long. We only knock: a port that we open, if only for a moment, goes along to
-        // each program that another check starts right then, and that one keeps it.
+        // Somebody else may have used one of them for long. We only knock: a port that we open, if only for a moment, can go along
+        // to a program that another check starts right then, and that one keeps it.
         if TcpStream::connect(at).is_err() {
             return at;
         }

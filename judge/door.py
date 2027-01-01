@@ -53,7 +53,7 @@ HELD = []  # the first port of our block. Whoever holds it has the whole block.
 
 
 def free_port():
-    """The program takes it a moment later, and again after each new start. From 32768 on, a computer gives ports to whoever asks for any, so ours come from below."""
+    """The program takes it a moment later, and again after each new start. Normally a computer gives ports from 32768 on to whoever asks for any, so ours come from below."""
     if not HELD:
         HELD.append(next(one for one in map(hold, range(20000, 32000, 100)) if one))
     first = HELD[0].getsockname()[1]
