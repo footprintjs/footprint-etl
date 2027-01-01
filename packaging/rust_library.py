@@ -20,6 +20,9 @@ def main():
         sys.exit(f"nobody has written down yet what the library of Rust {version} is made of")
     parts = parts.read_text().split()
     texts = {path.stem: path for path in sorted(HERE.glob("*.txt"))}
+    empty = [name for name, path in texts.items() if "Permission is hereby granted" not in path.read_text()]
+    if empty or not parts:
+        sys.exit(f"empty, or no licence: {', '.join(empty) or 'the list of the parts'}")
     if len(sys.argv) > 1:
         named = set(re.findall(r"📦 ([^<\s]+)", Path(sys.argv[1]).read_text()))
         missing = [part for part in parts if part not in named and part not in texts]

@@ -398,8 +398,8 @@ mod tests {
     #[test]
     fn whatever_goes_wrong_has_its_own_word() {
         let no_reply = |to: &str, limit| onward(to, limit).send(&request("POST", &[], b"a"), "/", &|| ()).err().unwrap();
-        let nobody = { let free = std::net::TcpListener::bind("127.0.0.1:0").unwrap(); free.local_addr().unwrap() };
-        assert_eq!(no_reply(&format!("http://{nobody}"), 5), NoReply { took: Took::NoConnection, code: Some(7) });
+        // Nobody listens at port 1, and no other check can get it.
+        assert_eq!(no_reply("http://127.0.0.1:1", 5), NoReply { took: Took::NoConnection, code: Some(7) });
         let silent = Base::new(|_| { std::thread::sleep(Duration::from_secs(20)); vec![] });
         assert_eq!(no_reply(&format!("http://{}", silent.at), 1), NoReply { took: Took::NoAnswer, code: Some(28) });
         let rude = Base::new(|_| vec![]);

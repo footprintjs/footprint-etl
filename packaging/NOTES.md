@@ -13,4 +13,4 @@ footprint-etl stands between your collecting scripts and your InfluxDB. Your scr
 
 **While it does not run, a script that saves through it cannot save.** Writing the old address back is all it takes to go back.
 
-0.1.1 works exactly like 0.1.0. It adds the licences of five small parts that were missing in the packages.
+0.1.1 works exactly like 0.1.0. It adds the licences of five small parts that were missing in the packages. Whoever has 0.1.0 already need not change anything.
