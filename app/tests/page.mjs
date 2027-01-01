@@ -118,10 +118,9 @@ const stories = {
       if (['late', 'never', 'hangs', 'trouble'].includes(change.state)) assert.deepEqual([own, its, both].map((one) => /(\d) things? (is|are) missing/.exec(one.what)?.[1]), [undefined, '1', '2'], name);
     }
     // How it goes with the database is about its rounds alone. So there the cause is never somebody else's.
-    for (const [change, who] of silences) {
-      const all = red({ scripts: [script(change)], sources: [load(), saved({ troubles: [['old', BEFORE, 1]], came: gone('old') })], troubles: 1, the_first_of_them: [{ ...listed('saved / disks', 'old', BEFORE), source: 'saved' }] });
-      if (change.state && change.state !== 'closed') assert.ok(!all.who.includes('saved'), `${JSON.stringify(change)}: ${all.who}`);
-      if (who === 'disks') assert.equal(all.who, 'disks');
+    for (const [change, who, door = { open: true }] of silences) {
+      const all = red({ door, scripts: [script(change)], sources: [load(), saved({ troubles: [['old', BEFORE, 1]], came: gone('old') })], troubles: 1, the_first_of_them: [{ ...listed('saved / disks', 'old', BEFORE), source: 'saved' }] });
+      assert.equal(all.who, who, JSON.stringify(change));
     }
     // Without any round from before nobody can know better.
     assert.equal(red({ scripts: [script({ state: 'never', rounds: [], was_due: null })], sources: [load({ troubles: [['never_came', 1, 1]], came: gone('never_came') })], troubles: 1, the_first_of_them: [listed('load', 'never_came', 1)] }).who, 'disks');
