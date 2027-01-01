@@ -17,7 +17,11 @@ const RANKED: usize = 3;
 
 /// `scripts`: each with the seconds between two of its starts, `disks=300`.
 pub fn setup(folder: &Path, database: &str, scripts: &[&str]) -> Result<(), String> {
-    let pair = |text: &&str| text.split_once('=').and_then(|(name, every)| Some((name.to_owned(), every.parse::<i64>().ok()?))).ok_or(format!("{text:?} is not like disks=300: the name of a script, and the seconds between two of its starts"));
+    let pair = |text: &&str| text.split_once('=').and_then(|(name, every)| Some((name.to_owned(), every.parse::<i64>().ok()?))).ok_or_else(|| {
+        // It can be the address of the database, in the wrong place, and a login in it.
+        let text = if text.contains('@') { "what you wrote for a script".into() } else { format!("{text:?}") };
+        format!("{text} is not like disks=300: the name of a script, and the seconds between two of its starts")
+    });
     let scripts: Vec<(String, i64)> = scripts.iter().map(pair).collect::<Result<_, _>>()?;
     let pace = scripts.iter().map(|(_, every)| *every).min().ok_or("it needs at least one script, like disks=300")?.clamp(5, 60);
     let settings = json!({

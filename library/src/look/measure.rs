@@ -119,7 +119,7 @@ fn quiet() {
     let names: Vec<Arc<str>> = (0..12).map(|n| format!("srv-{}", n + 1).into()).collect();
     let source = |n: usize| shape::Source { name: format!("source-{}", n + 1), things: Things::Listed(names[n * 4..n * 4 + 4].iter().map(|s| s.to_string()).collect()), values: vec![value("n")] };
     let world = |at_once| World::new((0..3).map(source).collect(), at_once);
-    let answers = |world: &World| (0..3).for_each(|n| world.says(n, Ok(Answer { lines: (n * 4..n * 4 + 4).map(|k| line(names[k].clone(), &[k as i64])).collect() })));
+    let answers = |world: &World| (0..3).for_each(|n| world.says(n, Ok(Answer::of((n * 4..n * 4 + 4).map(|k| line(names[k].clone(), &[k as i64])).collect()))));
     // The same steps, once with the recorder that listens to the calls and once without it.
     let without = |world: &mut World, chart: &Flow, recorder: bool| {
         let (moment, desk) = (world.one.wait().unwrap(), world.one.desk.clone());
@@ -215,7 +215,7 @@ impl System {
                 }
             }
         }
-        let answer = Answer { lines: self.now.iter().map(|c| line(c.name.clone(), &c.values)).collect() };
+        let answer = Answer::of(self.now.iter().map(|c| line(c.name.clone(), &c.values)).collect());
         for client in std::mem::take(&mut self.now) {
             if client.left <= 1 { self.before.push(client) } else { self.now.push(Client { left: client.left - 1, ..client }) }
         }
@@ -282,10 +282,10 @@ fn long() {
     let mut dice = Dice(1);
     let mut begun = (std::time::Instant::now(), used().0);
     for look in 1..=100_000_i64 {
-        let two = |n: i64| Answer { lines: names.iter().map(|name| line(name.clone(), &[n])).collect() };
+        let two = |n: i64| Answer::of(names.iter().map(|name| line(name.clone(), &[n])).collect());
         world.says(0, Ok(two(look / 10)));
         world.says(1, if look % 1000 < 5 { Err(Failure::SaidError) } else { Ok(two(7)) });
-        world.says(2, Ok(Answer { lines: (0..5).map(|k| line(clients[k * 40 + dice.below(40)].clone(), &[look % 100])).collect() }));
+        world.says(2, Ok(Answer::of((0..5).map(|k| line(clients[k * 40 + dice.below(40)].clone(), &[look % 100])).collect())));
         world.look();
         if [1000, 10_000, 30_000, 50_000, 99_000, 100_000].contains(&look) {
             println!("after {look} looks: memory at most {:.1} MB", used().1 as f64 / 1e6);

@@ -15,13 +15,13 @@ const TABLE: &[(Why, &[Kind])] = &[
     (Why::TwoAnswers, &[Kind::Different]),
     (Why::TooOld, &[Kind::Old]),
     (Why::Ahead, &[Kind::AheadOfUs]),
-    (Why::OurError, &[Kind::Step, Kind::NotStarted, Kind::DoorClosed, Kind::DoorEnded, Kind::NotSentOn, Kind::NotNoted]),
+    (Why::OurError, &[Kind::Step, Kind::NotStarted, Kind::DoorClosed, Kind::DoorEnded, Kind::NotSentOn, Kind::NotNoted, Kind::NotKept]),
     (Why::OurTransform, &[Kind::TransformLeftOut, Kind::TransformNewName, Kind::TransformGaveNone, Kind::TransformNotStarted, Kind::TransformFailed,
         Kind::TransformLimit, Kind::TransformUnreadable]),
     (Why::CutOff, &[Kind::CutOff]),
     (Why::NoSignOfLife, &[Kind::Silent]),
     (Why::NotSaved, &[Kind::Disk, Kind::Lost]),
-    (Why::NothingYet, &[Kind::NothingYet]),
+    (Why::NothingYet, &[Kind::NothingYet, Kind::NeverCame]),
     (Why::NobodyAsked, &[Kind::Stopped, Kind::Late, Kind::OffTheList]),
     // Whatever is left is unknown: a script that failed without a word, or too many troubles.
 ];

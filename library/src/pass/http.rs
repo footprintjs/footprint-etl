@@ -196,7 +196,8 @@ impl Reply {
     pub fn write(&self, mut to: impl Write, has_body: bool) -> Done<()> {
         let mut head = [format!("HTTP/1.1 {} ", self.code).as_bytes(), &self.words, b"\r\n"].concat();
         for (name, value) in self.headers.iter().filter(|(name, _)| !is_of_the_connection(name)) {
-            head.extend([name.as_bytes(), b": ", value, b"\r\n"].concat());
+            // Without a name it is a line that is no header. It goes on as it came.
+            head.extend([name.as_bytes(), if name.is_empty() { b"" } else { b": " }, value, b"\r\n"].concat());
         }
         // These two never have a body, and then a length is not allowed.
         if !matches!(self.code, 204 | 304) {

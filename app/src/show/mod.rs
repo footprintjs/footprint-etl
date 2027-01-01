@@ -16,7 +16,7 @@ use std::time::Duration;
 
 const PAGE: &str = concat!(
     "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>footprint-etl</title>\n<style>\n",
-    include_str!("page/screen.css"), "</style>\n</head>\n<body>\n", include_str!("page/body.html"), "<script>\n", include_str!("page/screen.js"), "</script>\n</body>\n</html>\n"
+    include_str!("page/screen.css"), "</style>\n</head>\n<body>\n", include_str!("page/body.html"), "<script>\n", include_str!("page/says.js"), include_str!("page/screen.js"), "</script>\n</body>\n</html>\n"
 );
 /// So many at the same time. A browser opens a few in advance and says nothing on them.
 const MOST_AT_ONCE: usize = 32;

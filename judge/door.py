@@ -10,6 +10,7 @@ import http.client
 import json
 import os
 import random
+import re
 import signal
 import socket
 import statistics
@@ -218,6 +219,57 @@ def same(program, folder, count):
     return wrong
 
 
+def slow(program, folder):
+    """A database that takes little at a time, and scripts that do not wait. Whoever has said everything may leave, and nothing is lost."""
+    size, rate = 16_000_000, 1_000_000
+    came, server = {}, socket.create_server(("127.0.0.1", 0), backlog=16)
+
+    def take(link):
+        with link:
+            text = b""
+            while b"\r\n\r\n" not in text:
+                text += link.recv(65536)
+            head, body = text.split(b"\r\n\r\n", 1)
+            number, length, body = int(re.search(rb"n=(\d+)", head)[1]), int(re.search(rb"(?i)content-length: *(\d+)", head)[1]), bytearray(body)
+            while len(body) < length and (part := link.recv(65536)):
+                body += part
+                time.sleep(len(part) / rate)
+            came[number] = bytes(body)
+            try:
+                link.sendall(b"HTTP/1.1 204 No Content\r\n\r\n")
+            except OSError:
+                pass
+
+    def serve():
+        while True:
+            link, _ = server.accept()
+            threading.Thread(target=take, args=(link,), daemon=True).start()
+
+    threading.Thread(target=serve, daemon=True).start()
+    door = Door(program, folder, server.getsockname()[1])
+    body = (b"load,node=n1 cpu=1i 1798621200000000000\n" * (size // 40))[:size]
+
+    def script(number):
+        # The first two leave at once, the others after two seconds. The even ones go directly.
+        link = socket.create_connection(("127.0.0.1", door.port if number % 2 else server.getsockname()[1]))
+        before = "/from/one" if number % 2 else ""
+        link.sendall(f"POST {before}/api/v2/write?n={number} HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: {size}\r\n\r\n".encode() + body)
+        time.sleep(0 if number < 2 else 2)
+        link.close()
+
+    begun = time.monotonic()
+    scripts = [threading.Thread(target=script, args=(number,)) for number in range(4)]
+    [one.start() for one in scripts]
+    while len(came) < 4 and time.monotonic() < begun + 60:
+        time.sleep(0.05)
+    took = time.monotonic() - begun
+    door.running.terminate()
+    door.running.wait(30)
+    wrong = [f"slow line: of number {number} the database got {len(came.get(number, b''))} of {size} bytes" for number in range(4) if came.get(number) != body]
+    say(f"a database that takes 1 MB in a second, and scripts that send {size / 1e6:.0f} MB each and leave without waiting: after {took:.0f} seconds it has all of {len(came) - len(wrong)} of 4, two directly and two through the door: {len(wrong)} wrong")
+    return wrong
+
+
 def killed(program, folder):
     """The door is killed again and again while scripts are sending. Whoever heard "taken" must be in the database, whole and once."""
     database = Database()
@@ -269,9 +321,10 @@ def killed(program, folder):
 def main():
     program, count = os.path.abspath(sys.argv[1]), int(sys.argv[2]) if len(sys.argv) > 2 else 600
     wrong = []
-    with tempfile.TemporaryDirectory() as one, tempfile.TemporaryDirectory() as two:
+    with tempfile.TemporaryDirectory() as one, tempfile.TemporaryDirectory() as two, tempfile.TemporaryDirectory() as three:
         wrong += same(program, one, count)
-        wrong += killed(program, two)
+        wrong += slow(program, two)
+        wrong += killed(program, three)
     print("\n".join(wrong[:20]))
     about = ", ".join(f"{part} {judge.sum_of(part)}" for part in ("library", "app", "judge"))
     (judge.RESULTS / "door.txt").write_text("\n".join(["Can anybody tell whether the door stands in between? Made by judge/door.py.", f"{time.strftime('%Y-%m-%d')}, {sys.platform}, {about}", *SAID, f"wrong: {len(wrong)}", *wrong[:20], ""]))

@@ -97,6 +97,7 @@ list! {
         SaidError = "said_error", "the source said that the other side answered with an error";
         ScriptFailed = "script_failed", "the source failed and did not say why";
         NothingYet = "nothing_yet", "no whole round of it has come so far";
+        NeverCame = "never_came", "it has never come, and the door was open for long enough";
         NoAnswerYet = "no_answer_yet", "the database has not answered so far";
 
         TooLong = "too_long", "the answer was longer than allowed";
@@ -121,6 +122,7 @@ list! {
         DoorEnded = "door_ended", "our door broke in the middle of it, so nobody knows whether the database took it";
         NotSentOn = "not_sent_on", "we could not send it on";
         NotNoted = "not_noted", "we could not write down what came";
+        NotKept = "not_kept", "more came at once than we keep of it";
         OffTheList = "off_the_list", "it was not on the list";
         Disk = "disk", "the place of the database was in trouble";
         Lost = "lost", "it was saved once, but the database has lost it";
@@ -198,11 +200,11 @@ impl Kind {
     pub const fn place(self) -> Place {
         match self {
             Self::Limit | Self::StillHanging | Self::SaidNoAnswer | Self::SaidNoConnection | Self::SaidRefused | Self::SaidBusy | Self::SaidError
-            | Self::ScriptFailed | Self::NothingYet | Self::NoAnswerYet => Place::TheCall,
+            | Self::ScriptFailed | Self::NothingYet | Self::NeverCame | Self::NoAnswerYet => Place::TheCall,
             Self::TooLong | Self::NoText | Self::Packed | Self::NoLines | Self::NotThere | Self::NoValue | Self::NoNumber | Self::NoTime | Self::Different | Self::Old
             | Self::AheadOfUs => Place::TheAnswer,
             Self::Step | Self::NotStarted | Self::CutOff | Self::Silent | Self::Stopped | Self::Late | Self::DoorClosed
-            | Self::DoorEnded | Self::NotSentOn | Self::NotNoted | Self::OffTheList | Self::Disk | Self::Lost
+            | Self::DoorEnded | Self::NotSentOn | Self::NotNoted | Self::NotKept | Self::OffTheList | Self::Disk | Self::Lost
             | Self::Several | Self::TransformLeftOut | Self::TransformNewName | Self::TransformGaveNone | Self::TransformNotStarted | Self::TransformFailed
             | Self::TransformLimit | Self::TransformUnreadable => Place::OurProgram,
         }

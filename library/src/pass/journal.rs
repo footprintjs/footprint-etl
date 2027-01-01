@@ -2,6 +2,7 @@
 //!
 //! All of this comes second. When the disk is full or the folder is gone, the database still gets everything, and only our own
 //! notes have a hole. As soon as the folder can be used again, they go on.
+use super::opening::Opening;
 use super::rounds::{Rhythm, Rounds};
 use super::took::Took;
 use super::unit::Unit;
@@ -48,6 +49,8 @@ pub enum Entry {
     Done(Done),
     /// When the notes begin anew, they begin with the last round of each script. So it is known when it came last, however long ago.
     Last(Done),
+    /// More came than we keep, so the copy from this time is gone before its time.
+    Dropped { from: String, came: i64 },
 }
 
 /// The one who writes it.
@@ -55,6 +58,8 @@ pub struct Journal {
     folder: PathBuf,
     /// So long a copy stays, in thousandths of a second.
     keep: i64,
+    /// So many copies of one script stay.
+    pub(crate) most: usize,
     /// How often each script comes.
     scripts: Vec<(String, Rhythm)>,
     /// Only one of us at a time writes into the notes.
@@ -68,6 +73,13 @@ struct Ours {
     start: Option<i64>,
     /// The same, and it stays.
     opened: Option<i64>,
+    /// What everybody can read about the door, and whether it is written down as it is now.
+    opening: Option<Opening>,
+    is_said: bool,
+    /// How these ended could not be written down. Without that they would wait for the database for ever. So they come later.
+    owed: Vec<Entry>,
+    /// Of whom a new copy has come since somebody tidied.
+    new: BTreeSet<String>,
 }
 impl Drop for Journal {
     fn drop(&mut self) {
@@ -80,15 +92,17 @@ const NOTES: &str = "passes.jsonl";
 const OLDER: &str = "passes.old.jsonl";
 /// When the notes are as long as this, a new file begins. One older one stays.
 const MOST_NOTES: u64 = 4 * 1024 * 1024;
+/// So many of them can be owed. The first of them are the ones of which somebody knows that they have begun.
+const MOST_OWED: usize = 10_000;
 /// So many copies of one script stay, whatever their age is.
-const MOST_COPIES: usize = 500;
+const MOST_COPIES: usize = 10_000;
 /// And so many bytes of them.
 const MOST_BYTES: u64 = 256 * 1024 * 1024;
 
 impl Journal {
     /// Only one program at a time may write into this folder. That it cannot be used right now is no reason to stop.
     pub fn open(folder: &Path, keep: i64, scripts: &[(String, Rhythm)]) -> Result<Self, String> {
-        let all = Self { folder: folder.into(), keep, scripts: scripts.into(), ours: Mutex::default() };
+        let all = Self { folder: folder.into(), keep, most: MOST_COPIES, scripts: scripts.into(), ours: Mutex::default() };
         // Somebody who only wants to know whether we are there has it for a moment.
         let end = Instant::now() + Duration::from_secs(1);
         loop {
@@ -114,24 +128,49 @@ impl Journal {
         if !system::lock(&lock) {
             return Err(ErrorKind::WouldBlock.into());
         }
-        ours.lock = Some(lock);
-        ours.say_since_when()
+        (ours.lock, ours.is_said) = (Some(lock), false);
+        Ok(())
     }
-    /// Somebody can have removed our folder. Whoever looks at it then would think that the door is closed.
-    pub fn tend(&self) {
-        let _ = self.hold(&mut self.ours());
+    /// The door is open, and whoever looks can see that, also when somebody has removed our folder. And what we owe comes now.
+    /// `is_last`: it closes.
+    pub fn tend(&self, now: i64, is_last: bool) {
+        let mut ours = self.ours();
+        let _ = self.sign(&mut ours, now, is_last);
+        if !ours.owed.is_empty() {
+            let _ = self.write(&mut ours, None);
+        }
+    }
+    fn sign(&self, ours: &mut Ours, now: i64, is_last: bool) -> std::io::Result<()> {
+        self.hold(ours)?;
+        if let (None, Some(at)) = (&ours.opening, ours.opened) {
+            ours.opening = Some(Opening::begins(Opening::read(&self.folder), at, self.scripts.iter().map(|(name, _)| name)));
+            ours.is_said = false;
+        }
+        let Some(opening) = &mut ours.opening else { return Ok(()) };
+        if opening.sign(now, is_last) || !ours.is_said {
+            ours.is_said = false;
+            opening.write(&self.folder)?;
+            ours.is_said = true;
+        }
+        Ok(())
     }
     /// From now on. Whatever is noted as begun and not as done was cut off before this.
     pub fn begin(&self, at: i64) {
         let mut ours = self.ours();
-        (ours.start, ours.opened) = (Some(at), Some(at));
-        let _ = ours.say_since_when();
+        (ours.start, ours.opened, ours.opening) = (Some(at), Some(at), None);
+        let _ = self.sign(&mut ours, at, false);
         let _ = self.write(&mut ours, None);
     }
     pub fn note(&self, entry: &Entry) -> std::io::Result<()> {
-        self.write(&mut self.ours(), Some(entry))
+        let mut ours = self.ours();
+        let end = self.write(&mut ours, Some(entry));
+        if end.is_err() && !matches!(entry, Entry::Begun(_) | Entry::Start(_)) && ours.owed.len() < MOST_OWED {
+            ours.owed.push(entry.clone());
+        }
+        end
     }
 
+    /// With all that we owe. It is written as a whole, or not at all.
     fn write(&self, ours: &mut Ours, entry: Option<&Entry>) -> std::io::Result<()> {
         self.hold(ours)?;
         let path = self.folder.join(NOTES);
@@ -146,12 +185,13 @@ impl Journal {
                 line.push(b'\n');
             }
         }
-        for entry in ours.start.map(Entry::Start).iter().chain(entry) {
+        for entry in ours.start.map(Entry::Start).iter().chain(&ours.owed).chain(entry) {
             line.extend(serde_json::to_vec(entry)?);
             line.push(b'\n');
         }
-        // The disk was full in the middle of a line? Then this one begins on a new line.
-        if file.seek(SeekFrom::End(0))? > 0 {
+        // Our program ended in the middle of a line? Then this one begins on a new line.
+        let before = file.seek(SeekFrom::End(0))?;
+        if before > 0 {
             let mut last = [0];
             file.seek(SeekFrom::End(-1))?;
             file.read_exact(&mut last)?;
@@ -159,8 +199,11 @@ impl Journal {
                 line.insert(0, b'\n');
             }
         }
-        file.write_all(&line)?;
-        ours.start = None;
+        if let Err(error) = file.write_all(&line) {
+            let _ = file.set_len(before);
+            return Err(error);
+        }
+        (ours.start, ours.owed) = (None, vec![]);
         Ok(())
     }
 
@@ -176,39 +219,33 @@ impl Journal {
     }
 
     /// Whoever reads it finds all of it or nothing. `body`: with the unit of its times. Nothing: it was packed, and only that is kept.
-    pub fn copy(&self, from: &str, id: &str, body: Option<(&[u8], Option<Unit>)>, now: i64) -> std::io::Result<()> {
+    pub fn copy(&self, from: &str, id: &str, body: Option<(&[u8], Option<Unit>)>) -> std::io::Result<()> {
         self.hold(&mut self.ours())?;
         let folder = copies_of(&self.folder, from);
         fs::create_dir_all(&folder)?;
-        let half = folder.join("half");
-        let half = half.with_extension(id);
-        private().create(true).truncate(true).write(true).open(&half)?.write_all(body.map_or(b"", |(body, _)| body))?;
+        let half = folder.join("half").with_extension(id);
         let unit = body.map_or(PACKED, |(_, unit)| unit.map_or(UNKNOWN, Unit::word));
-        fs::rename(&half, folder.join(format!("{id}.{unit}{COPY}")))?;
-        // Until a round is whole, the one before it still says something.
-        let rhythm = self.scripts.iter().find(|(name, _)| name == from).map_or(0, |(_, rhythm)| rhythm.oldest());
-        tidy(&folder, now, self.keep.max(rhythm))
+        let written = private().create(true).truncate(true).write(true).open(&half).and_then(|mut file| file.write_all(body.map_or(b"", |(body, _)| body)));
+        let there = written.and_then(|()| fs::rename(&half, folder.join(format!("{id}.{unit}{COPY}"))));
+        if there.is_err() {
+            // On a full disk the database may need this room.
+            let _ = fs::remove_file(&half);
+        }
+        self.ours().new.insert(from.into());
+        there
     }
-}
-impl Ours {
-    /// Whoever finds the door open can read in the lock since when.
-    fn say_since_when(&self) -> std::io::Result<()> {
-        let (Some(mut lock), Some(opened)) = (self.lock.as_ref(), self.opened) else { return Ok(()) };
-        lock.set_len(0)?;
-        lock.seek(SeekFrom::Start(0))?;
-        lock.write_all(opened.to_string().as_bytes())
+    /// What is too old or too much goes. Only one may do it at a time. `all`: also of those of whom nothing new has come.
+    pub fn tidy(&self, now: i64, all: bool) {
+        let new = std::mem::take(&mut self.ours().new);
+        let folders = fs::read_dir(self.folder.join("copies")).into_iter().flatten().flatten();
+        for name in folders.filter_map(|folder| folder.file_name().into_string().ok()).filter(|name| all || new.contains(name)) {
+            // Until a round is whole, the one before it still says something. Whoever is not in the settings any more needs nothing.
+            let rhythm = self.scripts.iter().find(|(known, _)| *known == name).map(|(_, rhythm)| rhythm.oldest());
+            if let Ok(Some(came)) = tidy(&copies_of(&self.folder, &name), now, self.keep.max(rhythm.unwrap_or(0)), rhythm.is_some(), self.most) {
+                let _ = self.note(&Entry::Dropped { from: name, came });
+            }
+        }
     }
-}
-/// Since when does the door of this folder stand open? Nothing: it is closed.
-pub fn open_since(folder: &Path) -> Option<i64> {
-    let mut lock = File::open(folder.join("lock")).ok()?;
-    if system::share(&lock) {
-        return None;
-    }
-    let mut text = String::new();
-    lock.read_to_string(&mut text).ok()?;
-    // It opens right now, or its disk is full. Then nobody knows more than that it is open.
-    Some(text.parse().unwrap_or(0))
 }
 const COPY: &str = ".lines";
 /// Instead of a unit.
@@ -226,6 +263,10 @@ pub struct Copy {
     pub is_packed: bool,
 }
 impl Copy {
+    /// The same as in the notes.
+    pub fn id(&self) -> String {
+        format!("{}-{}", self.came, self.n)
+    }
     /// `1798621200000-7.ns.lines`
     fn at(path: PathBuf) -> Option<Self> {
         let (id, unit) = path.file_name()?.to_str()?.strip_suffix(COPY)?.split_once('.')?;
@@ -234,9 +275,9 @@ impl Copy {
     }
 }
 /// A copy from so far ahead comes from a clock that was wrong.
-const AHEAD: i64 = 60_000;
+pub(super) const AHEAD: i64 = 60_000;
 /// Nobody else on this computer has to read them.
-fn private() -> OpenOptions {
+pub(super) fn private() -> OpenOptions {
     let mut how = OpenOptions::new();
     how.mode(0o600);
     how
@@ -253,25 +294,33 @@ pub fn copies(folder: &Path) -> std::io::Result<Vec<Copy>> {
     all.sort();
     Ok(all)
 }
-/// Somebody has just come, so there is at least one. The newest one always stays: when a script stops, its last numbers say how old
-/// they are.
-fn tidy(folder: &Path, now: i64, keep: i64) -> std::io::Result<()> {
+/// It is gone, and it does not matter who did it.
+fn removed(path: &Path) -> std::io::Result<()> {
+    fs::remove_file(path).or_else(|error| if error.kind() == ErrorKind::NotFound { Ok(()) } else { Err(error) })
+}
+/// `is_known`: then the newest one always stays. When a script stops, its last numbers say how old they are.
+/// It says when the newest one came that had to go only because there are too many.
+fn tidy(folder: &Path, now: i64, keep: i64, is_known: bool, most: usize) -> std::io::Result<Option<i64>> {
     for half in fs::read_dir(folder)?.flatten().map(|file| file.path()).filter(|path| path.file_stem().is_some_and(|name| name == "half")) {
         // Only what an earlier life of ours has left behind is this old.
         let is_old = half.metadata().is_ok_and(|m| now - m.mtime() * 1000 > 3_600_000);
         if is_old {
-            fs::remove_file(half)?;
+            removed(&half)?;
         }
     }
     // The clock was ahead once, and now it is right. What came then is older than what comes now, and it would hide it.
     let (ahead, all): (Vec<Copy>, Vec<Copy>) = copies(folder)?.into_iter().partition(|copy| copy.came - now > AHEAD);
-    let mut bytes = 0;
-    let out = |(n, copy): (usize, &Copy)| {
+    let (mut bytes, mut too_much) = (0, None);
+    for (n, copy) in all.iter().rev().enumerate() {
         bytes += copy.path.metadata().map_or(0, |m| m.size());
-        (n > 0 && (now - copy.came > keep || n >= MOST_COPIES || bytes > MOST_BYTES)).then(|| copy.clone())
-    };
-    let old: Vec<Copy> = all.iter().rev().enumerate().filter_map(out).collect();
-    ahead.iter().chain(&old).try_for_each(|copy| fs::remove_file(&copy.path))
+        let (is_old, is_too_much) = (now - copy.came > keep, n >= most || bytes > MOST_BYTES);
+        if (is_old || is_too_much) && (n > 0 || !is_known) {
+            removed(&copy.path)?;
+            too_much = too_much.max((!is_old).then_some(copy.came));
+        }
+    }
+    ahead.iter().try_for_each(|copy| removed(&copy.path))?;
+    Ok(too_much)
 }
 
 /// For everybody who only reads. Each time it gives what came since the last time.
@@ -281,6 +330,8 @@ pub struct Notes {
     /// Which file it was, and up to where it is read.
     read: Option<(system::FileId, u64)>,
     begun: BTreeMap<String, Begun>,
+    /// For each script when the newest of its copies came that had to go because there were too many.
+    dropped: BTreeMap<String, i64>,
 }
 impl Notes {
     pub fn of(folder: &Path) -> Self {
@@ -316,11 +367,16 @@ impl Notes {
                     done.push(one);
                 }
                 Entry::Last(_) => (),
+                Entry::Dropped { from, came } => drop(self.dropped.insert(from, came)),
                 // Nobody knows when it ended.
                 Entry::Start(_) => done.extend(std::mem::take(&mut self.begun).into_values().map(|begun| Done { ms: 0, begun, took: Took::CutOff, code: None, copy: false })),
             }
         }
         done
+    }
+    /// More of it came than we keep: when the newest came that is not there any more.
+    pub fn dropped(&self, from: &str) -> Option<i64> {
+        self.dropped.get(from).copied()
     }
     /// What goes on right now, as far as it is noted.
     pub fn in_the_middle(&self) -> impl Iterator<Item = &Begun> {
@@ -347,6 +403,7 @@ impl Notes {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::pass::{Is, Opened};
     use crate::scratch::Scratch;
 
     fn begun(at: i64) -> Begun {
@@ -377,9 +434,31 @@ mod tests {
         assert_eq!(notes.news(), [cut.clone()]);
         assert_eq!(notes.in_the_middle().count(), 0);
         assert_eq!(Notes::of(&folder.path("p")).news(), [done(10), cut]);
-        assert!(open_since(&folder.path("p")).is_some() && Journal::open(&folder.path("p"), 1000, &[]).is_err(), "two at the same time");
+        assert!(Opened::of(&folder.path("p")).is == Is::Open && Journal::open(&folder.path("p"), 1000, &[]).is_err(), "two at the same time");
         drop(journal);
-        assert_eq!(open_since(&folder.path("p")), None);
+        assert_eq!(Opened::of(&folder.path("p")).is, Is::Closed);
+    }
+
+    /// Without their ends they would wait for ever, also after the folder is well again.
+    #[test]
+    fn how_it_ended_is_written_down_as_soon_as_that_is_possible() {
+        let folder = Scratch::new("journal-owed");
+        let (at, journal) = (folder.path(""), Journal::open(&folder.path(""), 1000, &[]).unwrap());
+        let mut notes = Notes::of(&at);
+        journal.note(&Entry::Begun(begun(10))).unwrap();
+        // Nobody can write it: there is a folder in its place.
+        fs::rename(at.join(NOTES), at.join("aside")).unwrap();
+        fs::create_dir(at.join(NOTES)).unwrap();
+        for entry in [Entry::Done(done(10)), Entry::Begun(begun(20)), Entry::Done(done(20))] {
+            assert!(journal.note(&entry).is_err());
+        }
+        fs::remove_dir(at.join(NOTES)).unwrap();
+        fs::rename(at.join("aside"), at.join(NOTES)).unwrap();
+        journal.tend(30, false);
+        assert_eq!((notes.news(), notes.in_the_middle().count()), (vec![done(10), done(20)], 0));
+        journal.tend(40, false);
+        journal.note(&Entry::Done(done(50))).unwrap();
+        assert_eq!(notes.news(), [done(50)], "each of them once");
     }
 
     #[test]
@@ -387,20 +466,22 @@ mod tests {
         let folder = Scratch::new("journal-later");
         let at = folder.path("p");
         fs::write(&at, "in the way").unwrap();
-        let journal = Journal::open(&at, 1000, &[]).unwrap();
+        let journal = Journal::open(&at, 1000, &[("disks".into(), Rhythm(1))]).unwrap();
         journal.begin(5);
-        assert!(journal.note(&Entry::Done(done(6))).is_err() && journal.copy("disks", "6-1", Some((b"a b=1", None)), 6).is_err());
+        assert!(journal.note(&Entry::Begun(begun(6))).is_err() && journal.copy("disks", "6-1", Some((b"a b=1", None))).is_err());
         fs::remove_file(&at).unwrap();
         journal.note(&Entry::Done(done(7))).unwrap();
-        journal.copy("disks", "7-1", Some((b"a b=1", None)), 7).unwrap();
+        journal.copy("disks", "7-1", Some((b"a b=1", None))).unwrap();
         let text = fs::read_to_string(at.join(NOTES)).unwrap();
         assert!(text.starts_with("{\"start\":5}\n") && text.matches("start").count() == 1, "{text}");
-        assert!(open_since(&at) == Some(5) && Notes::of(&at).news() == [done(7)]);
+        assert_eq!(Notes::of(&at).news(), [done(7)]);
+        journal.tend(8, false);
+        assert_eq!(Opened::of(&at).expected("disks"), Some(5));
         // Somebody removes it again, and nobody comes meanwhile.
         fs::remove_dir_all(&at).unwrap();
-        assert_eq!(open_since(&at), None);
-        journal.tend();
-        assert_eq!(open_since(&at), Some(5));
+        assert_eq!(Opened::of(&at), Opened::of(&folder.path("nowhere")));
+        journal.tend(9, false);
+        assert_eq!((Opened::of(&at).is, Opened::of(&at).expected("disks")), (Is::Open, Some(5)));
     }
 
     #[test]
@@ -465,25 +546,67 @@ mod tests {
         }
     }
 
+    /// The clock jumped forward while it was on its way. It is old at once, and it is all that we have.
+    #[test]
+    fn the_newest_copy_stays_however_old_it_is() {
+        let folder = Scratch::new("copies-newest");
+        let journal = Journal::open(&folder.path(""), 1000, &[("disks".into(), Rhythm(1))]).unwrap();
+        for at in [0, 10] {
+            journal.copy("disks", &format!("{at}-1"), Some((b"a b=1", None))).unwrap();
+        }
+        journal.tidy(7_200_000, false);
+        assert_eq!(copies(&copies_of(&folder.path(""), "disks")).unwrap().iter().map(|copy| copy.came).collect::<Vec<_>>(), [10]);
+    }
+
     /// A round every few hours, in several parts: the first part of the next one may not throw away the rest of this one.
     #[test]
     fn a_seldom_script_keeps_its_last_round() {
         let folder = Scratch::new("copies-seldom");
         let journal = Journal::open(&folder.path(""), 1000, &[("disks".into(), Rhythm(100_000))]).unwrap();
         for at in [0, 10, 20, 100_000] {
-            journal.copy("disks", &format!("{at}-1"), Some((b"a b=1", None)), at).unwrap();
+            journal.copy("disks", &format!("{at}-1"), Some((b"a b=1", None))).unwrap();
+            journal.tidy(at, false);
         }
         assert_eq!(copies(&copies_of(&folder.path(""), "disks")).unwrap().len(), 4);
-        journal.copy("disks", "300000-1", None, 300_000).unwrap();
+        journal.copy("disks", "300000-1", None).unwrap();
+        journal.tidy(300_000, false);
         let left = copies(&copies_of(&folder.path(""), "disks")).unwrap();
         assert_eq!(left.iter().map(|copy| (copy.came, copy.is_packed)).collect::<Vec<_>>(), [(100_000, false), (300_000, true)]);
+    }
+
+    /// Somebody else can have removed it just before.
+    #[test]
+    fn only_what_went_before_its_time_is_told_as_missing() {
+        let folder = Scratch::new("copies-told");
+        let all = folder.path("");
+        let there = |at: i64| fs::write(all.join(format!("{at}-1.ns.lines")), "a b=1").unwrap();
+        [0, 10, 5000].into_iter().for_each(there);
+        assert_eq!(tidy(&all, 5000, 1000, true, 10).unwrap(), None);
+        assert_eq!(copies(&all).unwrap().len(), 1);
+        assert!(removed(&all.join("0-1.ns.lines")).is_ok() && removed(&all).is_err());
+    }
+
+    /// Some scripts send one request for each system. All of them are one round, and nobody in it may be missing.
+    #[test]
+    fn a_round_of_very_many_sendings_stays_whole() {
+        let folder = Scratch::new("copies-many");
+        let journal = Journal::open(&folder.path(""), 1000, &[("disks".into(), Rhythm(300_000))]).unwrap();
+        for n in 0..1500 {
+            journal.copy("disks", &format!("{}-{n}", 1000 + n), None).unwrap();
+        }
+        journal.tidy(3000, true);
+        assert_eq!(copies(&copies_of(&folder.path(""), "disks")).unwrap().len(), 1500);
     }
 
     #[test]
     fn copies_go_when_they_are_old_but_the_last_one_stays() {
         let folder = Scratch::new("copies");
-        let journal = Journal::open(&folder.path(""), 1000, &[]).unwrap();
-        let copy = |at: i64, now| journal.copy("disks", &format!("{at}-{}", at % 3), Some((b"a b=1", Some(Unit::Seconds))), now).unwrap();
+        let mut journal = Journal::open(&folder.path(""), 1000, &[("disks".into(), Rhythm(1))]).unwrap();
+        journal.most = 100;
+        let copy = |at: i64, now| {
+            journal.copy("disks", &format!("{at}-{}", at % 3), Some((b"a b=1", Some(Unit::Seconds)))).unwrap();
+            journal.tidy(now, false);
+        };
         let times = || copies(&copies_of(&folder.path(""), "disks")).unwrap().into_iter().map(|copy| copy.came).collect::<Vec<_>>();
         copy(1000, 1000);
         copy(1500, 1500);
@@ -499,11 +622,48 @@ mod tests {
         copy(5900, 5001);
         copy(5001, 5001);
         assert_eq!(times(), [5000, 5001, 5900]);
-        for n in 0..MOST_COPIES as i64 + 5 {
+        for n in 0..105 {
             copy(20_000 + n, 20_600);
         }
-        assert_eq!(times().len(), MOST_COPIES);
+        assert_eq!(times().len(), 100);
+        // The newest of those that had to go before their time. The very old ones are no loss.
+        assert_eq!(Notes::of(&folder.path("")).dropped("disks"), None, "nobody has read them so far");
+        let mut notes = Notes::of(&folder.path(""));
+        notes.news();
+        assert_eq!((notes.dropped("disks"), notes.dropped("others")), (Some(20_004), None));
         let file = copies(&copies_of(&folder.path(""), "disks")).unwrap().remove(0).path;
         assert_eq!(fs::metadata(file).unwrap().mode() & 0o777, 0o600);
+    }
+
+    /// Two of them can tidy and many can come at the same time, and a name can be taken out of the settings.
+    #[test]
+    fn whoever_tidies_disturbs_nobody_who_comes() {
+        let folder = Scratch::new("copies-many");
+        let journal = Journal::open(&folder.path(""), 1000, &[("disks".into(), Rhythm(1))]).unwrap();
+        journal.copy("gone", "0-1", Some((b"a b=1", None))).unwrap();
+        std::thread::scope(|threads| {
+            for k in 0..4 {
+                let journal = &journal;
+                threads.spawn(move || (0..100).for_each(|n| {
+                    journal.copy("disks", &format!("{}-{k}", n * 100), Some((b"a b=1", None))).expect("its copy was there");
+                    journal.tidy(n * 100, true);
+                }));
+            }
+        });
+        journal.tidy(1_000_000, true);
+        let count = |name: &str| copies(&copies_of(&folder.path(""), name)).unwrap().len();
+        assert_eq!((count("disks"), count("gone")), (1, 0));
+    }
+
+    /// The disk may be full, and then the database may need this room.
+    #[test]
+    fn a_copy_that_fails_leaves_nothing_behind() {
+        let folder = Scratch::new("copies-half");
+        let journal = Journal::open(&folder.path(""), 1000, &[]).unwrap();
+        let of = copies_of(&folder.path(""), "disks");
+        // Something is in its place, and nothing can take it.
+        fs::create_dir_all(of.join("5-1.unknown.lines").join("x")).unwrap();
+        assert!(journal.copy("disks", "5-1", Some((b"a b=1", None))).is_err());
+        assert_eq!(fs::read_dir(of).unwrap().count(), 1);
     }
 }

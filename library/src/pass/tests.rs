@@ -1,5 +1,6 @@
 //! Scripts, our door and an invented database, all over real connections.
 use super::stage::{Base, Open, save, say};
+use super::places::MOST_AT_ONCE;
 use super::*;
 use crate::scratch::Dice;
 use std::io::Write;
@@ -79,16 +80,16 @@ fn what_came_through_is_noted_with_what_came_of_it() {
         _ => OK.to_vec(),
     });
     let open = Open::to(&format!("http://{}", base.at), |_| ());
-    say(open.at, &save(WRITE, "a b=1\n# a remark\n\n  c d=2"));
-    say(open.at, &save(WRITE, "r b=1"));
+    open.saves(&save(WRITE, "a b=1\n# a remark\n\n  c d=2"));
+    open.saves(&save(WRITE, "r b=1"));
     // No answer: the connection just ends, as it would without us.
-    assert_eq!(say(open.at, &save(WRITE, "s b=1")), b"");
-    say(open.at, &save("/from/stranger/api/v2/write", "a b=1"));
-    say(open.at, &save("/api/v2/write", "a b=1"));
+    assert_eq!(open.saves(&save(WRITE, "s b=1")), b"");
+    open.saves(&save("/from/stranger/api/v2/write", "a b=1"));
+    open.saves(&save("/api/v2/write", "a b=1"));
     say(open.at, b"GET /from/disks/health HTTP/1.1\r\n\r\n");
     let packed = String::from_utf8(save(WRITE, "xyz")).unwrap().replace("Host: 127.0.0.1", "Content-Encoding: gzip");
-    say(open.at, packed.as_bytes());
-    say(open.at, &save(WRITE, &"a b=1\n".repeat(2_000_000)));
+    open.saves(packed.as_bytes());
+    open.saves(&save(WRITE, &"a b=1\n".repeat(2_000_000)));
     let all = done(&open, 7);
     let short: Vec<_> = all.iter().map(|d| (d.begun.from.as_deref(), d.begun.lines, d.begun.bytes, d.took.word(), d.code, d.copy)).collect();
     assert_eq!(short, [
@@ -142,6 +143,36 @@ fn whoever_has_left_keeps_no_place() {
     let begun = Instant::now();
     assert!(say(open.at, &save(WRITE, "a b=1")).starts_with(b"HTTP/1.1 204"));
     assert!(begun.elapsed() < Duration::from_secs(4), "{:?}", begun.elapsed());
+    // And the database still got all of it from everybody.
+    assert!(done(&open, MOST_AT_ONCE + 1).iter().all(|done| done.took == Took::Yes));
+}
+
+/// It has given us everything, and it does not wait. So the rest is our affair, however slow the line is.
+#[test]
+fn whoever_gives_us_much_and_leaves_has_saved_all_of_it() {
+    let base = Base::slow(1_500_000);
+    let open = Open::to(&format!("http://{}", base.at), |_| ());
+    let lines = "a b=1\n".repeat(1_500_000);
+    std::net::TcpStream::connect(open.at).unwrap().write_all(&save(WRITE, &lines)).unwrap();
+    let all = done(&open, 1);
+    assert_eq!((all[0].took, all[0].copy, base.came()[0].body.len()), (Took::Yes, true, lines.len()));
+    assert!(all[0].ms > 3000, "it was not slow: {}", all[0].ms);
+}
+
+/// Some say that they are done with speaking, and listen. That looks the same as somebody who has left.
+#[test]
+fn whoever_only_listens_gets_an_answer_however_late() {
+    let base = Base::new(|_| {
+        std::thread::sleep(Duration::from_secs(3));
+        OK.to_vec()
+    });
+    let open = Open::to(&format!("http://{}", base.at), |_| ());
+    let mut stream = std::net::TcpStream::connect(open.at).unwrap();
+    stream.write_all(&save(WRITE, "a b=1")).unwrap();
+    stream.shutdown(Shutdown::Write).unwrap();
+    let mut heard = vec![];
+    stream.read_to_end(&mut heard).unwrap();
+    assert!(heard.starts_with(b"HTTP/1.1 204"));
 }
 
 /// The database comes first. Without a place for our notes it still gets everything.
@@ -158,9 +189,69 @@ fn when_our_own_notes_cannot_be_written_the_script_does_not_feel_it() {
     assert_eq!(base.came().len(), 1);
     // As soon as there is room again, the notes go on. That includes when we began.
     std::fs::remove_file(open.folder.path("p")).unwrap();
-    say(open.at, &save(WRITE, "c d=2"));
-    assert_eq!(done(&open, 1)[0].copy, true);
-    assert!(open_since(&open.folder.path("p")).is_some());
+    // The one before may still be at its notes. So it is looked for by its lines.
+    say(open.at, &save(WRITE, "c d=2\ne f=3"));
+    let mut all = open.notes();
+    until("it has a copy and a note", || all.news().iter().any(|done| done.begun.lines == Some(2) && done.copy));
+    assert_eq!(super::Opened::of(&open.folder.path("p")).is, super::Is::Open);
+}
+
+/// InfluxDB 1, 2 and 3 have a way of their own each. Somebody who only reads leaves no note.
+#[test]
+fn each_way_to_save_is_noted_and_each_unit_is_understood() {
+    let base = Base::new(|_| OK.to_vec());
+    let open = Open::to(&format!("http://{}", base.at), |_| ());
+    for way in ["/write?db=x", "/api/v2/write?org=o", "/api/v3/write_lp?db=x&precision=second"] {
+        open.saves(&save(&format!("/from/disks{way}"), "a b=1 1798621200"));
+    }
+    say(open.at, &save("/from/disks/api/v3/query_sql", "select 1"));
+    assert!(done(&open, 3).iter().all(|done| done.copy));
+    let units: Vec<_> = copies(&copies_of(&open.folder.path("p"), "disks")).unwrap().iter().map(|copy| copy.unit).collect();
+    assert_eq!(units, [Some(super::Unit::Billionths), Some(super::Unit::Billionths), Some(super::Unit::Seconds)]);
+}
+
+/// Our copy may cost nobody any time. So the database is asked first, and only when it lets us wait the copy comes before its answer.
+#[test]
+fn a_database_that_answers_comes_before_our_copy() {
+    let copies_then = Arc::new(Mutex::new((std::path::PathBuf::new(), vec![])));
+    let theirs = copies_then.clone();
+    let base = Base::new(move |_| {
+        std::thread::sleep(Duration::from_millis(300));
+        let mut all = theirs.lock().unwrap();
+        let there = copies(&all.0).map_or(0, |all| all.len());
+        all.1.push(there);
+        OK.to_vec()
+    });
+    let open = Open::to(&format!("http://{}", base.at), |_| ());
+    copies_then.lock().unwrap().0 = copies_of(&open.folder.path("p"), "disks");
+    open.saves(&save(WRITE, "a b=1"));
+    assert!(copies_then.lock().unwrap().1 == [0] && done(&open, 1)[0].copy);
+}
+
+/// Somebody has removed our folder. Whoever looks there then would think that the door is closed.
+#[test]
+fn a_folder_that_somebody_removed_comes_again_by_itself() {
+    let base = Base::new(|_| OK.to_vec());
+    let open = Open::to(&format!("http://{}", base.at), |_| ());
+    let folder = open.folder.path("p");
+    until("it is open", || super::Opened::of(&folder).is == super::Is::Open);
+    until("it is gone", || std::fs::remove_dir_all(&folder).is_ok());
+    until("it is open again", || super::Opened::of(&folder).is == super::Is::Open && super::Opened::of(&folder).expected("disks").is_some());
+}
+
+/// Nobody has to come for that.
+#[test]
+fn what_is_too_old_goes_by_itself() {
+    let base = Base::new(|_| OK.to_vec());
+    let mut journal = None;
+    let open = Open::to(&format!("http://{}", base.at), |door| {
+        for id in ["5-1", "6-1"] {
+            door.journal.copy("disks", id, None).unwrap();
+        }
+        journal = Some(door.journal.clone());
+    });
+    let folder = copies_of(&open.folder.path("p"), "disks");
+    until("only the newest is there", || copies(&folder).unwrap().len() == 1);
 }
 
 #[test]
@@ -276,6 +367,7 @@ fn nobody_outside_of_this_computer_can_use_the_door() {
     assert!(listen("0.0.0.0:0").unwrap_err().contains("other computers"));
     assert!(listen("192.168.1.5:80").unwrap_err().contains("other computers"));
     assert!(listen("localhost:1").unwrap_err().contains("no address"));
+    assert!(!listen("me:secret@127.0.0.1:1").unwrap_err().contains("secret"));
     let first = listen("127.0.0.1:0").unwrap();
     assert!(listen(&first.local_addr().unwrap().to_string()).unwrap_err().contains("already"));
 }

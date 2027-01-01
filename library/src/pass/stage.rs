@@ -7,7 +7,7 @@ use std::io::{BufReader, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 pub fn curl() -> Program {
     Program { command: vec!["/usr/bin/curl".into()], folder: "/".into(), settings: Default::default() }
@@ -20,6 +20,13 @@ pub struct Base {
 }
 impl Base {
     pub fn new(answer: impl Fn(&Request) -> Vec<u8> + Send + Sync + 'static) -> Self {
+        Self::with(None, answer)
+    }
+    /// It reads only so many bytes in a second, and takes everything.
+    pub fn slow(rate: u32) -> Self {
+        Self::with(Some(rate), |_| b"HTTP/1.1 204 No Content\r\n\r\n".to_vec())
+    }
+    fn with(rate: Option<u32>, answer: impl Fn(&Request) -> Vec<u8> + Send + Sync + 'static) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let (at, came, answer) = (listener.local_addr().unwrap(), Arc::<Mutex<Vec<Request>>>::default(), Arc::new(answer));
         let theirs = came.clone();
@@ -27,7 +34,7 @@ impl Base {
             for stream in listener.incoming().map_while(Result::ok) {
                 let (came, answer) = (theirs.clone(), answer.clone());
                 std::thread::spawn(move || {
-                    let Ok(request) = read(&mut BufReader::new(&stream), 1 << 30, &stream) else { return };
+                    let Ok(request) = read(&mut BufReader::with_capacity(64 * 1024, Slowly { stream: &stream, rate }), 1 << 30, &stream) else { return };
                     came.lock().unwrap().push(request.clone());
                     let _ = (&stream).write_all(&answer(&request));
                 });
@@ -37,6 +44,20 @@ impl Base {
     }
     pub fn came(&self) -> Vec<Request> {
         self.came.lock().unwrap().clone()
+    }
+}
+
+struct Slowly<'a> {
+    stream: &'a TcpStream,
+    rate: Option<u32>,
+}
+impl Read for Slowly<'_> {
+    fn read(&mut self, into: &mut [u8]) -> std::io::Result<usize> {
+        let came = self.stream.read(into)?;
+        if let Some(rate) = self.rate {
+            std::thread::sleep(Duration::from_secs(1) * came as u32 / rate);
+        }
+        Ok(came)
     }
 }
 
@@ -68,6 +89,17 @@ impl Open {
     }
     pub fn notes(&self) -> Notes {
         Notes::of(&self.folder.path("p"))
+    }
+    /// A script saves something, and the door has noted it. The note comes after the answer, so the next one may not come before.
+    pub fn saves(&self, text: &[u8]) -> Vec<u8> {
+        let count = || self.notes().news().len();
+        let (before, end) = (count(), Instant::now() + Duration::from_secs(20));
+        let heard = say(self.at, text);
+        while count() == before {
+            assert!(Instant::now() < end, "nobody noted it");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        heard
     }
     pub fn end(&mut self) {
         self.stop.store(true, Ordering::Relaxed);

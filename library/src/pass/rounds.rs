@@ -169,6 +169,17 @@ mod tests {
         rounds.add(Done { ms: 9000, ..done(2600, Some(1), Took::Yes) });
         assert_eq!(rounds.all.iter().map(|round| round.from).collect::<Vec<_>>(), [wrong + 5000, 0, 2600, 10_000]);
         assert_eq!(rounds.all[2].count, 2);
+        // The oldest one goes, and what came since then still fits into its own round.
+        rounds.add(done(15_000, Some(1), Took::Yes));
+        rounds.add(Done { ms: 13_000, ..done(2700, Some(1), Took::Yes) });
+        assert_eq!(rounds.all.iter().map(|round| (round.from, round.count)).collect::<Vec<_>>(), [(0, 1), (2600, 3), (10_000, 1), (15_000, 1)]);
+        // Half an hour, or two minutes, is enough. A little is not: the clock of a computer is set right by parts of a second all the time.
+        for (back, newest) in [(1_800_000, 0), (120_000, 0), (30_000, 0)] {
+            let mut rounds = Rounds::new(Rhythm(5000), 4);
+            rounds.add(done(back, Some(1), Took::Yes));
+            rounds.add(done(newest, Some(1), Took::Yes));
+            assert_eq!(rounds.all.back().unwrap().from == newest, back > BACK, "{back}");
+        }
     }
 
     #[test]
@@ -182,6 +193,7 @@ mod tests {
         assert_eq!(from(&rounds, 200_000, &[30_000]), None);
         rounds.add(done(301_000, Some(6), Took::Yes));
         assert_eq!([from(&rounds, 301_010, &[]), from(&rounds, 361_011, &[])], [Some(1000), Some(301_000)]);
+        assert_eq!(from(&rounds, 400_000, &[330_000]), Some(1000), "the one before is over, whoever waits now");
     }
 
     /// Three batches, 4 seconds apart, every 12 seconds: there is never a longer pause, and still they are rounds.

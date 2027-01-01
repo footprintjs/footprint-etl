@@ -13,12 +13,16 @@ crate::reasons::list! {
     }
 }
 impl Unit {
-    /// `target`: the address in a request. Without a word about it, it is billionths. Nothing: a word that we do not know.
+    /// `target`: the address in a request. Without a word about it, it is billionths. Nothing: a word that we do not know, or the third
+    /// way of InfluxDB, which goes by the length of the number. So do we then.
     pub fn of(target: &str) -> Option<Self> {
-        let asks = target.split_once('?').map_or("", |(_, asks)| asks);
+        let (path, asks) = target.split_once('?').unwrap_or((target, ""));
         match asks.split('&').find_map(|pair| pair.strip_prefix("precision=")) {
-            None | Some("" | "n") => Some(Self::Billionths),
-            Some("u" | "\u{b5}" | "%C2%B5" | "%c2%b5") => Some(Self::Millionths),
+            None if path.ends_with("/write_lp") => None,
+            None | Some("" | "n" | "nanosecond") => Some(Self::Billionths),
+            Some("u" | "\u{b5}" | "%C2%B5" | "%c2%b5" | "microsecond") => Some(Self::Millionths),
+            Some("millisecond") => Some(Self::Thousandths),
+            Some("second") => Some(Self::Seconds),
             Some(word) => Self::from_word(word),
         }
     }
@@ -50,5 +54,8 @@ mod tests {
         assert_eq!([moment("/api/v2/write?org=o", 1_798_621_200), moment("/write", 1_798_621_200), moment("/write?precision=n", 1_798_621_200)], [Some(1798); 3]);
         assert_eq!([moment("/write?precision=parsec", 1), moment("/write?precision=h", i64::MAX)], [None; 2]);
         assert_eq!(moment("/write?precision=ns", -1), Some(-1));
+        let third = |word: &str| Unit::of(&format!("/api/v3/write_lp?db=x{word}"));
+        assert_eq!(["&precision=second", "&precision=millisecond", "&precision=microsecond", "&precision=nanosecond"].map(third), [Some(Unit::Seconds), Some(Unit::Thousandths), Some(Unit::Millionths), Some(Unit::Billionths)]);
+        assert_eq!([third(""), third("&precision=auto")], [None; 2]);
     }
 }

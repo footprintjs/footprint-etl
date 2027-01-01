@@ -29,11 +29,35 @@ pub fn sort(answer: Answer, source: &Source, expected: &[Arc<str>], age: Age, no
     if expected.is_empty() && let Some(why) = nobody_of_them(&all, age, is_gone) {
         return why.into();
     }
-    match &source.things {
+    let reading = match &source.things {
+        // Nobody knows who of them is missing, so nobody can say how many there are.
+        Things::ComeAndGo(_) if answer.missed.is_some() => Gap::from(answer.missed.unwrap_or(Kind::NotThere)).into(),
         Things::ComeAndGo(keep) => crowd(&all, source.values.len(), keep),
-        Things::Learned { .. } => list(&all, source.values.len(), expected, age, |name| is_usable(name) && !is_gone(name)),
+        Things::Learned { .. } => list(&all, source.values.len(), expected, age, |lines| {
+            let name = &lines[0].line.thing;
+            let is_there = || answer.sent.binary_search(name).is_ok() && !lines.iter().all(|l| l.is_ours());
+            is_usable(name) && !is_gone(name) && (lines.iter().any(Dated::is_good) || is_there())
+        }),
         Things::Listed(_) => list(&all, source.values.len(), expected, age, |_| false),
+    };
+    match answer.missed {
+        Some(missed) => ours(reading, missed),
+        None => reading,
     }
+}
+/// Whatever is missing can be in what we lack ourselves. So that is the reason, and not that it did not come.
+fn ours(mut reading: Reading, missed: Kind) -> Reading {
+    let change = |state: &mut State| {
+        if matches!(state, State::Gap(gap) if matches!(gap.trouble.kind, Kind::NoLines | Kind::NotThere | Kind::NoValue | Kind::Old)) {
+            *state = State::Gap(missed.into());
+        }
+    };
+    change(&mut reading.state);
+    for thing in &mut reading.things {
+        change(&mut thing.state);
+        thing.values.iter_mut().for_each(change);
+    }
+    reading
 }
 
 /// Lines came about somebody, and not one of them can be used. Nobody is known who could have a gap because of it, and "nobody is
@@ -102,6 +126,10 @@ impl Dated<'_> {
     fn is_good(&self) -> bool {
         matches!(self.when, When::Good(_)) && self.line.why.is_none()
     }
+    /// Our transform has left it out, or made it up.
+    fn is_ours(&self) -> bool {
+        matches!(self.line.why, Some(Kind::TransformLeftOut | Kind::TransformNewName))
+    }
     /// It came just now, and then our transform left it out.
     fn is_left_out(&self) -> bool {
         matches!(self.when, When::Good(_)) && self.line.why == Some(Kind::TransformLeftOut)
@@ -114,13 +142,13 @@ fn counted<'a>(lines: &'a [Dated<'a>]) -> impl Iterator<Item = &'a Dated<'a>> {
     lines.iter().filter(move |l| only_marks || !mark(l))
 }
 
-fn list(all: &[&[Dated]], values: usize, expected: &[Arc<str>], age: Age, may_learn: impl Fn(&str) -> bool) -> Reading {
+fn list(all: &[&[Dated]], values: usize, expected: &[Arc<str>], age: Age, may_learn: impl Fn(&[Dated]) -> bool) -> Reading {
     if all.is_empty() {
         return Gap::from(Kind::NoLines).into();
     }
     let name = |lines: &&[Dated]| lines[0].line.thing.clone();
     let (known, strangers): (Vec<&&[Dated]>, Vec<_>) = all.iter().partition(|lines| expected.binary_search(&lines[0].line.thing).is_ok());
-    let (new, others): (Vec<&&[Dated]>, Vec<_>) = strangers.into_iter().partition(|lines| may_learn(&lines[0].line.thing) && lines.iter().any(Dated::is_good));
+    let (new, others): (Vec<&&[Dated]>, Vec<_>) = strangers.into_iter().partition(|lines| may_learn(lines));
     let from_another_time = known.iter().chain(&new).flat_map(|lines| counted(lines)).filter(|l| !matches!(l.when, When::Good(_))).count();
     let not_used = from_another_time + others.iter().map(|lines| counted(lines).count()).sum::<usize>();
     let count = Facts::default()
@@ -282,7 +310,7 @@ mod tests {
     use Field::{NoNumber, NotThere, Number as N};
     fn listed(names: &[&str], lines: Vec<Line>) -> Reading {
         let names: Vec<Arc<str>> = names.iter().map(|n| (*n).into()).collect();
-        sort(Answer { lines }, &source(Things::Listed(vec![])), &names, AGE, NOW)
+        sort(Answer::of(lines), &source(Things::Listed(vec![])), &names, AGE, NOW)
     }
     /// One word for each state.
     fn short(state: &State) -> String {
@@ -294,6 +322,36 @@ mod tests {
     fn shown(reading: &Reading) -> Vec<String> {
         let things = reading.things.iter().map(|t| format!("{}: {} [{}]", t.name, short(&t.state), t.values.iter().map(short).collect::<Vec<_>>().join(", ")));
         std::iter::once(short(&reading.state)).chain(things).collect()
+    }
+
+    /// Something more came, and we could not keep it. What is there counts, and for the rest nobody else is to blame.
+    #[test]
+    fn what_we_lack_ourselves_is_not_said_to_be_missing_in_the_answer() {
+        let answer = |lines| Answer { lines, missed: Some(Kind::NotKept), ..Answer::default() };
+        let names = ["a", "b", "c", "d"].map(Into::into);
+        let lines = vec![line("a", 0, N(1), NotThere), line("b", -700_500, N(1), N(1)), line("d", 0, N(1), NoNumber)];
+        let listed = |lines| shown(&sort(answer(lines), &source(Things::Listed(vec![])), &names, AGE, NOW));
+        assert_eq!(listed(lines.clone()), ["2", "a: 1 [1, not_kept]", "b: not_kept []", "c: not_kept []", "d: 1 [1, no_number]"]);
+        assert_eq!(listed(vec![])[0], "not_kept");
+        // Nobody knows who of those that come and go is missing, so there is no number at all.
+        assert_eq!(shown(&sort(answer(lines), &source(Things::ComeAndGo(Keep::default())), &[], AGE, NOW)), ["not_kept"]);
+    }
+
+    /// Its clock is two hours behind from the very beginning. In a database that could be somebody who is long gone.
+    #[test]
+    fn whoever_was_sent_just_now_is_there_whatever_its_clock_says() {
+        let of = |sent: &[&str], lines: &[Line], gone: &[&str]| {
+            let answer = Answer { lines: lines.to_vec(), sent: sent.iter().map(|name| (*name).into()).collect(), ..Answer::default() };
+            let things = Things::Learned { gone: gone.iter().map(|name| (*name).into()).collect() };
+            shown(&sort(answer, &source(things), &["a".into()], AGE, NOW))
+        };
+        let lines = [line("a", 0, N(1), N(1)), line("b", -7_200_000, N(1), N(1))];
+        assert_eq!(of(&["a", "b"], &lines, &[]), ["1", "a: 1 [1, 1]", "b: old age_s=7200 limit_s=600 []"]);
+        assert_eq!(of(&["a"], &lines, &[]).len(), 2);
+        assert_eq!(of(&["a", "b"], &lines, &["b"]).len(), 2);
+        // What our own transform left out is not missing.
+        let left_out = [lines[0].clone(), Line { why: Some(Kind::TransformLeftOut), ..lines[1].clone() }];
+        assert_eq!(of(&["a", "b"], &left_out, &[]).len(), 2);
     }
 
     #[test]
@@ -330,7 +388,7 @@ mod tests {
         let said = Line { why: Some(Kind::SaidRefused), ..line("n1", 0, NotThere, NotThere) };
         assert_eq!(not_used(and(vec![line("n1", -700_000, N(1), N(1)), Line { time: Stamp::Unreadable, ..line("n1", 0, N(1), N(1)) }, line("n1", -9, N(1), N(1)), said])), 2);
         // Whoever is learned right now is used.
-        let learned = sort(Answer { lines: and(vec![line("x", 0, N(1), N(1))]) }, &source(Things::Learned { gone: vec!["n1".into()] }), &["n2".into()], AGE, NOW);
+        let learned = sort(Answer::of(and(vec![line("x", 0, N(1), N(1))])), &source(Things::Learned { gone: vec!["n1".into()] }), &["n2".into()], AGE, NOW);
         assert_eq!((learned.state, learned.not_used), (State::Number(2), 1));
     }
 
@@ -379,7 +437,7 @@ mod tests {
     fn whoever_came_once_is_learned_unless_it_is_gone() {
         let learned = source(Things::Learned { gone: vec!["old".into()] });
         let lines = ["b", "a", "old", "bad\u{7}name"].map(|n| line(n, 0, N(1), N(2))).to_vec();
-        let reading = sort(Answer { lines }, &learned, &["c".into()], AGE, NOW);
+        let reading = sort(Answer::of(lines), &learned, &["c".into()], AGE, NOW);
         assert_eq!(shown(&reading), ["2", "c: not_there came=4 expected=1 not_on_the_list=2 []", "a: 1 [1, 2]", "b: 1 [1, 2]"]);
     }
 
@@ -389,7 +447,7 @@ mod tests {
         let learned = source(Things::Learned { gone: vec![] });
         let refused = Line { why: Some(Kind::SaidRefused), ..line("refused", 0, NotThere, NotThere) };
         let lines = vec![line("a", 0, N(1), N(2)), line("old", -700_000, N(1), N(2)), line("ahead", 60_000, N(1), N(2)), refused];
-        let reading = sort(Answer { lines }, &learned, &["c".into()], AGE, NOW);
+        let reading = sort(Answer::of(lines), &learned, &["c".into()], AGE, NOW);
         assert_eq!(shown(&reading), ["1", "c: not_there came=4 expected=1 not_on_the_list=3 []", "a: 1 [1, 2]"]);
     }
 
@@ -397,7 +455,7 @@ mod tests {
     #[test]
     fn when_lines_came_and_none_can_be_used_the_source_has_the_reason() {
         let learned = source(Things::Learned { gone: vec!["gone".into()] });
-        let reading = |lines: Vec<Line>| shown(&sort(Answer { lines }, &learned, &[], AGE, NOW));
+        let reading = |lines: Vec<Line>| shown(&sort(Answer::of(lines), &learned, &[], AGE, NOW));
         let old = || line("a", -700_000, N(1), N(2));
         assert_eq!(reading(vec![old()]), ["old age_s=700 limit_s=600"]);
         assert_eq!(reading(vec![line("gone", -700_000, N(1), N(2))]), ["0"]);
@@ -411,14 +469,14 @@ mod tests {
     fn a_ranking_by_two_values_goes_by_their_sum() {
         let keep = Keep { most: Some(1), by: vec![vec![0, 1]], add_up: vec![] };
         let lines = vec![line("a", 0, N(9), N(1)), line("b", 0, N(1), N(10)), line("c", 0, N(10), NoNumber)];
-        let crowd = sort(Answer { lines }, &source(Things::ComeAndGo(keep)), &[], AGE, NOW).crowd.unwrap();
+        let crowd = sort(Answer::of(lines), &source(Things::ComeAndGo(keep)), &[], AGE, NOW).crowd.unwrap();
         assert_eq!(crowd.kept().map(|m| &*m.name).collect::<Vec<_>>(), ["b"]);
     }
 
     #[test]
     fn where_things_come_and_go_the_most_active_get_a_row() {
         let keep = Keep { most: Some(2), by: vec![vec![0], vec![1]], add_up: vec![] };
-        let members = |lines: Vec<Line>, keep: &Keep| sort(Answer { lines }, &source(Things::ComeAndGo(keep.clone())), &[], AGE, NOW);
+        let members = |lines: Vec<Line>, keep: &Keep| sort(Answer::of(lines), &source(Things::ComeAndGo(keep.clone())), &[], AGE, NOW);
         let lines = vec![line("e", 0, N(1), N(1)), line("d", 0, N(9), N(1)), line("c", 0, N(9), N(1)), line("b", 0, N(9), N(8)), line("a", 0, NoNumber, NoNumber), line("z", -900_000, N(99), N(99)), line("", 0, N(99), N(99))];
         let reading = members(lines, &keep);
         let crowd = reading.crowd.unwrap();

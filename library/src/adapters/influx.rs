@@ -41,8 +41,8 @@ impl Format {
         match said {
             Some(why) if lines.is_empty() => Err(why),
             // Together with numbers it is one more line that is about nothing we know.
-            Some(_) => Ok(Answer { lines: lines.into_iter().chain([self.unusable()]).collect() }),
-            None => Ok(Answer { lines }),
+            Some(_) => Ok(Answer::of(lines.into_iter().chain([self.unusable()]).collect())),
+            None => Ok(Answer::of(lines)),
         }
     }
     /// What a script said that failed.

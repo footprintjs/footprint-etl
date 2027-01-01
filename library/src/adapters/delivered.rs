@@ -1,7 +1,7 @@
 //! How it went with the database: a source like any other, one for each script that comes through our door. So a hole in the
 //! database has a reason in our facts, too, with the moment from which on it was so.
 use crate::ask::{Answer, Failure, Field, Line, Source, Stamp};
-use crate::pass::{AtTheDoor, Notes, Round, Rounds, open_since};
+use crate::pass::{AtTheDoor, Is, Notes, Opened, Round, Rounds};
 use crate::reasons::Kind;
 use crate::shape::{self, Things, Value};
 use std::sync::Mutex;
@@ -39,16 +39,21 @@ impl Source for Delivered {
         notes.news().into_iter().filter(|done| is_ours(&done.begun.from)).for_each(|done| rounds.add(done));
         let now = self.of.now();
         // When the door is closed, nobody waits there any more. It only could not write that down.
-        let is_open = open_since(&self.of.folder).is_some();
+        let is_open = Opened::of(&self.of.folder).is == Is::Open;
         let waits: Vec<i64> = notes.in_the_middle().filter(|begun| is_open && is_ours(&begun.from)).map(|begun| begun.at).collect();
         if waits.iter().any(|at| now - at > self.of.rhythm.together()) {
-            return Ok(Answer { lines: vec![line(&self.of.script, Stamp::None, Some(Kind::NoAnswerYet), vec![Field::NotThere; 3])] });
+            // It may have answered long ago, and we could not write that down.
+            if let Some(ours) = self.of.cannot_keep() {
+                return Err(ours);
+            }
+            return Ok(Answer::of(vec![line(&self.of.script, Stamp::None, Some(Kind::NoAnswerYet), vec![Field::NotThere; 3])]));
         }
-        let last = rounds.last_over(now, &waits).ok_or_else(|| self.of.never_came())?;
+        let nothing_yet = || if rounds.all.is_empty() && waits.is_empty() { self.of.never_came() } else { Failure::NothingYet };
+        let last = rounds.last_over(now, &waits).ok_or_else(nothing_yet)?;
         let newest = rounds.all.back().map_or(last.until, |round| round.until);
         match self.of.is_our_doing(newest).filter(|_| waits.is_empty()) {
             Some(ours) => Err(ours),
-            None => Ok(Answer { lines: vec![about(&self.of.script, last)] }),
+            None => Ok(Answer::of(vec![about(&self.of.script, last)])),
         }
     }
 }
@@ -115,7 +120,7 @@ mod tests {
     #[test]
     fn each_whole_round_says_how_much_of_it_the_database_took() {
         let stage = Stage::new();
-        assert_eq!(stage.says(1_000_000), Err(Failure::NothingYet));
+        assert_eq!([stage.says(660_000), stage.says(660_001)], [Err(Failure::NothingYet), Err(Failure::NeverCame)]);
         // Three parts, 40 seconds apart. Until the round is over nobody says how many lines it has.
         stage.note("disks", 1_000_005, Some(5000), Took::Yes);
         assert_eq!(stage.says(1_030_000), Err(Failure::NothingYet));
@@ -147,6 +152,33 @@ mod tests {
         assert_eq!([stage.says(360_001), stage.says(5_000_000)], [waits.clone(), waits]);
         stage.ends(begun, Took::Yes, 4_700_000);
         assert_eq!(stage.says(5_060_001), Ok((None, numbers([5, 0, 4_700_000]), Stamp::At(5_000_000))));
+    }
+
+    /// A part came just before the door closed, and its round goes on. It is the newest one that tells when somebody came last.
+    #[test]
+    fn whoever_came_just_now_is_not_late() {
+        let mut stage = Stage::new();
+        stage.note("disks", 1000, Some(5), Took::Yes);
+        stage.note("disks", 640_000, Some(5), Took::Yes);
+        (0..133).for_each(|n| stage.journal.as_ref().unwrap().tend(n * 5000, false));
+        assert_eq!(stage.says(662_000), Ok((None, numbers([5, 0, 0]), Stamp::At(1000))));
+        // Now the door is closed, and it is still not late.
+        stage.journal = None;
+        assert_eq!(stage.says(690_000), Ok((None, numbers([5, 0, 0]), Stamp::At(1000))));
+    }
+
+    /// It may have answered long ago, and we could not write that down.
+    #[test]
+    fn nobody_waits_for_the_database_while_we_cannot_write() {
+        let stage = Stage::new();
+        stage.begins("disks", 1000, Some(5));
+        let copies = stage.folder.path("copies");
+        let mode = |mode| std::fs::set_permissions(&copies, std::os::unix::fs::PermissionsExt::from_mode(mode)).unwrap();
+        mode(0o500);
+        let says = stage.says(400_000);
+        mode(0o700);
+        assert_eq!(says, Err(Failure::NotNoted { code: Some(13) }));
+        assert_eq!(stage.says(400_000).unwrap().0, Some(Kind::NoAnswerYet));
     }
 
     #[test]

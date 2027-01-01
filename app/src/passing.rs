@@ -26,6 +26,9 @@ pub fn open(pass: &Passing, stop: &dyn Fn() -> bool) -> Result<(), String> {
     let listener = listen(&pass.listen)?;
     let lines: &Lines = begin_the_loop();
     lines.say(format_args!("The door is open at {}. Everything goes on to {}.", pass.listen, pass.database));
+    if pass.scripts.first().is_some_and(|(name, rhythm)| pass.at_the_door(name, *rhythm).cannot_keep().is_some()) {
+        lines.say(format_args!("But we cannot write into {}, so there are no facts about what comes. Does it belong to another user?", pass.folder.display()));
+    }
     // A script whose lines are on the way to the database may hear its answer.
     let end = door.run(&listener, stop, Duration::from_secs(20));
     lines.end();

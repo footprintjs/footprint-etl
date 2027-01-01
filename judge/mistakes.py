@@ -60,7 +60,7 @@ def where():
             counts = real.count(old), texts[file].count(old)
             if counts != (1, 1):
                 wrong.append(f'{n} {title}: {file} has it {counts[0]} times, with the mistakes before it {counts[1]} times: {old[:90]!r}')
-            asks = f'{"crate" if file.startswith("library/") else "footprint_etl"}::planted({n})'
+            asks = f'(globalThis.PLANTED === {n})' if file.endswith('.js') else f'{"crate" if file.startswith("library/") else "footprint_etl"}::planted({n})'
             texts[file] = texts[file].replace(old, new.replace('@@', asks), 1)
     titles = [title for title, _ in planted.ALL]
     wrong += [f'twice: {title}' for title in {t for t in titles if titles.count(t) > 1}]
@@ -115,7 +115,7 @@ def run(command, awake, folder, longest=LONGEST, threads=4):
 
 
 # All that has checks of its own: the library, the parts of the program, and the whole program from the outside.
-OWN = [('lib footprint_etl checks', 'library'), ('bin footprint-etl checks', 'app'), ('test program checks', 'app'), ('test door checks', 'app')]
+OWN = [('lib footprint_etl checks', 'library'), ('bin footprint-etl checks', 'app'), ('test program checks', 'app'), ('test door checks', 'app'), ('test page checks', 'app')]
 
 
 def failed(printed):

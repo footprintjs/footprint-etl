@@ -57,7 +57,7 @@ impl Source for FakeSource {
         let answer = (self.says)(now / 1000);
         self.time.pass(*self.slow.lock().unwrap() + if answer == Err(Failure::Limit) { limit.as_millis() as i64 } else { 40 });
         let time = self.off.lock().unwrap().map_or(Stamp::None, |off| Stamp::At(now + off));
-        Ok(Answer { lines: answer?.into_iter().map(|(thing, value)| Line { thing: thing.into(), series: None, time, why: None, values: vec![value] }).collect() })
+        Ok(Answer::of(answer?.into_iter().map(|(thing, value)| Line { thing: thing.into(), series: None, time, why: None, values: vec![value] }).collect()))
     }
 }
 #[derive(Default)]

@@ -197,9 +197,35 @@ fn the_screen_is_only_to_look_at_and_only_for_this_computer() {
     assert_eq!(code("GET /now HTTP/1.1\r\nHost: evil.example\r\n\r\n".into()), "403");
     assert_eq!(code(format!("GET /../settings.json HTTP/1.1\r\nHost: {screen}\r\n\r\n")), "404");
     assert_eq!(code(format!("GET /source?99 HTTP/1.1\r\nHost: {screen}\r\n\r\n")), "404");
+    // What is no trouble is in no list of troubles.
+    assert_eq!(data(screen, "/legend")["calm"], json!(["nothing_yet", "packed"]));
     // Whoever connects and says nothing keeps nobody else waiting.
     let _silent: Vec<_> = (0..10).map(|_| TcpStream::connect(screen).unwrap()).collect();
     assert!(get(screen, "/now").is_some());
+}
+
+/// Somebody started it once with other rights. Everything still goes through, and it says what it lacks.
+#[test]
+fn a_folder_that_is_not_ours_is_told_at_once() {
+    use std::os::unix::fs::PermissionsExt;
+    let (base, _) = database();
+    let (folder, door, screen) = ready(base);
+    let (words, ours) = (folder.0.join("words.txt"), folder.0.join("etl/pass"));
+    let begin = || Running(folder.program(&["pass", "etl/settings.json"]).stdout(std::fs::File::create(&words).unwrap()).spawn().unwrap());
+    let says = || std::fs::read_to_string(&words).unwrap();
+    let first = begin();
+    until("the door is open", || says().contains("The door is open") && ours.join("lock").exists());
+    assert!(save(door, "a b=1").is_some() && !says().contains("cannot write"));
+    drop(first);
+    let mode = |mode| std::fs::set_permissions(&ours, std::fs::Permissions::from_mode(mode)).unwrap();
+    mode(0o000);
+    let (_second, _screen) = (begin(), Running(folder.program(&["show", "etl/settings.json"]).stdout(Stdio::null()).spawn().unwrap()));
+    until("it says what it lacks", || says().contains("But we cannot write into"));
+    until("everything goes through", || save(door, "a b=2").is_some_and(|heard| heard.contains("204")));
+    until("the screen is there", || get(screen, "/now").is_some());
+    let now = data(screen, "/now");
+    mode(0o700);
+    assert_eq!((&now["door"]["hidden"], &now["scripts"][0]["state"]), (&json!(true), &json!("hidden")));
 }
 
 /// Whatever else is wrong, the scripts come through to their database.
@@ -223,7 +249,7 @@ fn a_slip_in_the_rest_of_the_settings_does_not_close_the_door() {
 fn setting_up_changes_nothing_that_is_there_and_shows_no_login() {
     let folder = Folder::new();
     let setup = |words: &[&str]| folder.says(&[&["setup", "etl"], words].concat());
-    for wrong in [&["http://db", "disks"][..], &["http://db"], &["db:8086", "disks=5"], &["http://db", "a/b=5"], &["http://db", "a=0"], &["https://me:geheim@db.example:8086", "disks=5"], &["http://127.0.0.1:8087", "disks=5"]] {
+    for wrong in [&["http://db", "disks"][..], &["http://db"], &["db:8086", "disks=5"], &["http://db", "a/b=5"], &["http://db", "a=0"], &["https://me:geheim@db.example:8086", "disks=5"], &["http://127.0.0.1:8087", "disks=5"], &["disks=5", "http://me:geheim@db:8086"]] {
         let (well, said) = setup(wrong);
         assert!(!well && !said.contains("geheim"), "{wrong:?}: {said}");
         assert!(!folder.0.join("etl/settings.json").exists(), "{wrong:?}");
@@ -236,6 +262,11 @@ fn setting_up_changes_nothing_that_is_there_and_shows_no_login() {
     let before = std::fs::read(&path).unwrap();
     assert!(!setup(&["http://other", "disks=5"]).0);
     assert_eq!(std::fs::read(&path).unwrap(), before);
+    // Nor does a slip in the address at which we listen. A service would write it into its log at every start.
+    folder.settings(|settings| settings["pass"]["listen"] = json!("me:geheim@127.0.0.1:8087"));
+    let (well, said) = folder.says(&["pass", "etl/settings.json"]);
+    assert!(!well && !said.contains("geheim"), "{said}");
+    std::fs::write(&path, &before).unwrap();
     let (well, text) = folder.says(&["service", "etl/settings.json"]);
     assert!(well && text.contains("etl/settings.json"));
     assert!(folder.says(&["learn", "etl/settings.json"]).1.contains("nothing has come so far"));
@@ -268,9 +299,12 @@ fn learning_never_leaves_something_that_does_not_work() {
     let (folder, door, _) = ready(base);
     let _pass = Running(folder.program(&["pass", "etl/settings.json"]).stdout(Stdio::null()).spawn().unwrap());
     until("the door is open", || TcpStream::connect(door).is_ok());
+    let learn = || folder.says(&["learn", "etl/settings.json"]);
+    assert!(learn().1.contains("disks: nothing has come so far"));
+    say(door, "POST /from/disks/api/v2/write HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Encoding: gzip\r\nContent-Length: 3\r\n\r\nxyz").unwrap();
+    until("it says why it learns nothing", || learn().1.contains("its lines are packed"));
     let many: Vec<String> = (0..2001).map(|n| format!("job,id=n{n} cpu=1,wait=2")).collect();
     save(door, &many.join("\n")).unwrap();
-    let learn = || folder.says(&["learn", "etl/settings.json"]);
     let sources = folder.0.join("etl/sources.json");
     // These come and go, and without this file there is no place for their rows.
     folder.settings(|s| drop(s.as_object_mut().unwrap().remove("rows")));

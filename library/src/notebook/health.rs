@@ -47,13 +47,13 @@ impl Health {
 }
 impl Notes {
     /// The notes cannot know whether the program that wrote them still `runs`.
-    /// Without those that only hang under another one.
+    /// Without those that only hang under another one, and those that nobody has to do anything about.
     fn troubles(&self) -> impl Iterator<Item = &Open> {
-        self.open.iter().filter(|open| !open.hidden)
+        self.open.iter().filter(|open| !open.hidden && !open.trouble.kind.is_calm())
     }
     fn troubles_by_source(&self) -> BTreeMap<String, usize> {
         let mut all = BTreeMap::new();
-        for open in self.troubles().filter(|open| !open.trouble.kind.is_calm()) {
+        for open in self.troubles() {
             *all.entry(about(open).source).or_default() += 1;
         }
         all
@@ -132,7 +132,9 @@ mod tests {
             area, who: who.join(&BELOW.to_string()), trouble: Kind::NotThere.into(), since: 0, wall: 50_000, from: 0, told: false, hidden,
         };
         let all = vec![open(Area::Numbers, &["s"], false), open(Area::Numbers, &["s", "a/b", "v"], true), open(Area::Numbers, &["t", "a/b", "v"], false), open(Area::Database, &[], false)];
-        let notes = Notes { open: all, ..notes() };
+        // What has not come so far is no trouble, and nobody has to hear of it.
+        let calm = Open { trouble: Kind::NothingYet.into(), ..open(Area::Numbers, &["u"], false) };
+        let notes = Notes { open: all.into_iter().chain([calm]).collect(), ..notes() };
         let by_source = notes.troubles_by_source();
         assert_eq!(["s", "t", "u"].map(|name| by_source.get(name)), [Some(&1), Some(&1), None]);
         let health = notes.health(&clocks(50_000, 100, "a"), true);

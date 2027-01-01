@@ -70,7 +70,7 @@ pub(super) fn who_is_missing(s: &mut Scope<'_>) -> Result<()> {
 }
 /// Those that somebody may have to hear about now.
 fn waiting(open: &[Open]) -> impl Iterator<Item = &Open> {
-    open.iter().filter(|o| !o.told && !o.hidden)
+    open.iter().filter(|o| !o.told && !o.hidden && !o.trouble.kind.is_calm())
 }
 fn case(open: &Open, at: i64, looks: i64) -> Case {
     Case { area: open.area, misses: looks - open.from, seconds: at - open.since }
@@ -229,4 +229,18 @@ pub(super) fn last_word(s: &mut Scope<'_>) -> Result<()> {
         let _ = catch_unwind(AssertUnwindSafe(|| send_all(&desk)));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn nobody_hears_of_what_is_no_trouble() {
+        let open = |kind: Kind| Open { area: Area::Numbers, who: kind.word().into(), trouble: kind.into(), since: 0, wall: 0, from: 0, told: false, hidden: false };
+        let told = Open { told: true, ..open(Kind::Limit) };
+        let hidden = Open { hidden: true, ..open(Kind::Limit) };
+        let all = [open(Kind::NothingYet), open(Kind::Packed), open(Kind::NeverCame), told, hidden];
+        assert_eq!(waiting(&all).map(|open| open.who.as_str()).collect::<Vec<_>>(), ["never_came"]);
+    }
 }

@@ -26,6 +26,16 @@ pub trait Source: Send + Sync {
 #[derive(Clone, PartialEq, Eq, Debug, Default)]
 pub struct Answer {
     pub lines: Vec<Line>,
+    /// Something more came, and we lack it ourselves. Then nobody else is to blame for what is not in the lines.
+    pub missed: Option<Kind>,
+    /// The names in the lines that somebody sent just now, in their order. They are there, also when nobody can use the times of these
+    /// lines. What a database finds is different: there can be somebody in it who is long gone.
+    pub sent: Vec<Arc<str>>,
+}
+impl Answer {
+    pub fn of(lines: Vec<Line>) -> Self {
+        Self { lines, ..Self::default() }
+    }
 }
 /// One line about one thing.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -80,10 +90,16 @@ pub enum Failure {
     Packed,
     /// It comes by itself, and it has not come so far.
     NothingYet,
+    /// It has not come so far, and it should have come long ago.
+    NeverCame,
+    /// Whoever sends it waits for the database, and so nothing new comes.
+    NoAnswerYet,
     /// It would come by itself, but our door was closed.
     DoorClosed,
     /// It may have come, but we could not write it down: the error number of the system.
-    NotNoted { code: i64 },
+    NotNoted { code: Option<i64> },
+    /// More came at once than we keep of it.
+    NotKept,
     /// It could not even be started: the error number of the system.
     NotStarted { code: i64 },
 }
@@ -113,8 +129,11 @@ impl Failure {
             Self::NoText => Kind::NoText,
             Self::Packed => Kind::Packed,
             Self::NothingYet => Kind::NothingYet,
+            Self::NeverCame => Kind::NeverCame,
+            Self::NoAnswerYet => Kind::NoAnswerYet,
             Self::DoorClosed => Kind::DoorClosed,
             Self::NotNoted { .. } => Kind::NotNoted,
+            Self::NotKept => Kind::NotKept,
             Self::NotStarted { .. } => Kind::NotStarted,
         }
     }
@@ -126,7 +145,8 @@ impl Failure {
     pub fn gap(self, facts: Facts) -> Gap {
         let (code, facts) = match self {
             Self::Failed { code } => (code, facts),
-            Self::NotStarted { code } | Self::NotNoted { code } => (Some(code), facts),
+            Self::NotStarted { code } => (Some(code), facts),
+            Self::NotNoted { code } => (code, facts),
             Self::SaidBusy { after: Some(after) } => (None, facts.with(Fact::ComeBackAfterS, after)),
             Self::TooLong { most } => (None, facts.with(Fact::MostBytes, most)),
             _ => (None, facts),

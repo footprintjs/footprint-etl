@@ -1,6 +1,7 @@
 Can anybody tell whether the door stands in between? Made by judge/door.py.
-2026-12-31, darwin, library e7cfe6a3c87a34a7, app b844569fe216d868, judge 77128ca863fb7717
-600 requests with 835,067 lines and 127 MB, 365 of them taken by the database, 17 without an answer: 0 differences
-  directly: 2.1 ms in the middle, 4029 ms at most, through the door: 16.6 ms in the middle, 4023 ms at most
-killed 25 times in the middle: 1349 sendings, 1130 heard "taken" and all of those are in the database, 219 got no answer, 131 are noted as cut off, 31 times the database still waited for the rest: 0 wrong
+2026-12-31, darwin, library 650fdd8c9d70cb4a, app 8a32113c84f851d0, judge 0c1647952221b0ec
+150 requests with 256,011 lines and 40 MB, 93 of them taken by the database, 5 without an answer: 0 differences
+  directly: 2.0 ms in the middle, 4013 ms at most, through the door: 21.4 ms in the middle, 4024 ms at most
+a database that takes 1 MB in a second, and scripts that send 16 MB each and leave without waiting: after 18 seconds it has all of 4 of 4, two directly and two through the door: 0 wrong
+killed 25 times in the middle: 1486 sendings, 1306 heard "taken" and all of those are in the database, 180 got no answer, 119 are noted as cut off, 39 times the database still waited for the rest: 0 wrong
 wrong: 0

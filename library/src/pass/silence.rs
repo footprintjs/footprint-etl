@@ -1,11 +1,12 @@
 //! What is known about one script when it does not come. Before anybody blames it, our own door and our own folder are asked.
-use super::journal::{Copy, copies, copies_of, open_since};
+use super::journal::{Copy, copies, copies_of};
+use super::opening::{Is, Opened};
 use super::rounds::Rhythm;
 use crate::ask::Failure;
 use crate::time::Time;
 use std::fs;
 use std::io::{ErrorKind, Write};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 /// One script at the door, for whoever only reads.
@@ -31,27 +32,40 @@ impl AtTheDoor {
     }
     /// It has never come, as far as we know.
     pub fn never_came(&self) -> Failure {
-        if open_since(&self.folder).is_some() { Failure::NothingYet } else { Failure::DoorClosed }
+        let door = Opened::of(&self.folder);
+        // It has the same time as somebody who came when the door opened with its name for the first time.
+        match door.expected(&self.script).filter(|since| self.is_late(*since)) {
+            Some(since) => self.ours(&door, since).unwrap_or(Failure::NeverCame),
+            None if door.is == Is::Closed => Failure::DoorClosed,
+            None => Failure::NothingYet,
+        }
+    }
+    /// So long after this it should have come again.
+    pub fn is_late(&self, last: i64) -> bool {
+        self.now() - last > self.rhythm.oldest()
     }
     /// It came last at this time. Nothing: it is not late, or it is its own doing.
     pub fn is_our_doing(&self, last: i64) -> Option<Failure> {
-        let now = self.now();
-        if now - last <= self.rhythm.oldest() {
-            return None;
+        self.is_late(last).then(|| self.ours(&Opened::of(&self.folder), last))?
+    }
+    fn ours(&self, door: &Opened, last: i64) -> Option<Failure> {
+        if let Is::Hidden(code) = door.is {
+            return Some(Failure::NotNoted { code: Some(code) });
         }
-        // After the door has opened again, the script needs its time until it comes.
-        if open_since(&self.folder).is_none_or(|since| since > last && now - since <= self.rhythm.oldest()) {
+        // Only the time in which the door was closed excuses anybody. Who was late before that stays late.
+        let now = self.now();
+        if now - last - door.was_closed(last, now) <= self.rhythm.oldest() {
             return Some(Failure::DoorClosed);
         }
-        can_keep(&self.folder).err().map(|code| Failure::NotNoted { code })
+        self.cannot_keep()
     }
-}
-/// Could the door keep a copy here? Nobody knows that without trying it.
-fn can_keep(folder: &Path) -> Result<(), i64> {
-    let path = folder.join("copies").join(".try");
-    let end = fs::File::create(&path).and_then(|mut file| file.write_all(&[0; 4096]));
-    let _ = fs::remove_file(path);
-    end.map_err(|error| error.raw_os_error().unwrap_or(0).into())
+    /// Could the door write something down here? Nobody knows that without trying it.
+    pub fn cannot_keep(&self) -> Option<Failure> {
+        let path = self.folder.join("copies").join(".try");
+        let end = fs::File::create(&path).and_then(|mut file| file.write_all(&[0; 4096]));
+        let _ = fs::remove_file(path);
+        end.err().map(|error| Failure::NotNoted { code: Some(error.raw_os_error().unwrap_or(0).into()) })
+    }
 }
 
 #[cfg(test)]
@@ -61,28 +75,75 @@ mod tests {
     use crate::scratch::{Scratch, StandsStill};
     use std::os::unix::fs::PermissionsExt;
 
+    struct Stage(Scratch);
+    impl Stage {
+        /// The door is open from then until then, with this script.
+        fn opens(&self, from: i64, until: i64) -> Journal {
+            let journal = Journal::open(&self.0.path("p"), 1000, &[("disks".into(), Rhythm(10_000))]).unwrap();
+            journal.begin(from);
+            (from..until).step_by(4_000).chain([until]).for_each(|now| journal.tend(now, now == until));
+            journal
+        }
+        fn at(&self, now: i64) -> AtTheDoor {
+            AtTheDoor { folder: self.0.path("p"), script: "disks".into(), rhythm: Rhythm(10_000), time: StandsStill::at(now) }
+        }
+    }
+
     #[test]
     fn our_own_door_and_folder_are_asked_before_a_script_is_blamed() {
-        let folder = Scratch::new("silence");
-        let of = |now: i64| AtTheDoor { folder: folder.path("p"), script: "disks".into(), rhythm: Rhythm(10_000), time: StandsStill::at(now) };
-        let journal = Journal::open(&folder.path("p"), 1000, &[]).unwrap();
-        journal.begin(0);
+        let stage = Stage(Scratch::new("silence"));
+        assert_eq!(stage.at(0).never_came(), Failure::DoorClosed);
+        let journal = stage.opens(0, 31_001);
         // It came at 1000, and it is late after 30 seconds.
-        assert_eq!(of(31_000).never_came(), Failure::NothingYet);
-        assert_eq!(of(31_000).is_our_doing(1000), None);
-        assert_eq!(of(31_001).is_our_doing(1000), None, "the door is open, so it is its own doing");
-        let copies = folder.path("p/copies");
+        assert_eq!([31_000, 31_001].map(|now| stage.at(now).is_our_doing(1000)), [None, None], "the door is open, so it is its own doing");
+        let copies = stage.0.path("p/copies");
         fs::set_permissions(&copies, fs::Permissions::from_mode(0o500)).unwrap();
-        let refused = of(31_001).is_our_doing(1000);
+        let refused = stage.at(31_001).is_our_doing(1000);
         fs::set_permissions(&copies, fs::Permissions::from_mode(0o700)).unwrap();
-        assert_eq!(refused, Some(Failure::NotNoted { code: 13 }));
+        assert_eq!(refused, Some(Failure::NotNoted { code: Some(13) }));
         assert_eq!(fs::read_dir(&copies).unwrap().count(), 0);
+        let lock = stage.0.path("p/lock");
+        fs::set_permissions(&lock, fs::Permissions::from_mode(0o000)).unwrap();
+        assert_eq!([stage.at(31_001).is_our_doing(1000), Some(stage.at(31_001).never_came())], [refused; 2], "nobody can see whether it is open");
+        fs::set_permissions(lock, fs::Permissions::from_mode(0o600)).unwrap();
         drop(journal);
-        assert_eq!(of(31_000).never_came(), Failure::DoorClosed);
-        assert_eq!([31_000, 31_001].map(|now| of(now).is_our_doing(1000)), [None, Some(Failure::DoorClosed)]);
-        // It opened again at 50 seconds. Until 80 the script may still be on its way.
-        let journal = Journal::open(&folder.path("p"), 1000, &[]).unwrap();
-        journal.begin(50_000);
-        assert_eq!([80_000, 80_001].map(|now| of(now).is_our_doing(1000)), [Some(Failure::DoorClosed), None]);
+    }
+
+    /// This file takes nothing, like a disk that is full. Only Linux has it.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_full_disk_is_noticed() {
+        let stage = Stage(Scratch::new("silence-full"));
+        let _journal = stage.opens(0, 31_001);
+        std::os::unix::fs::symlink("/dev/full", stage.0.path("p/copies/.try")).unwrap();
+        assert_eq!(stage.at(31_001).is_our_doing(1000), Some(Failure::NotNoted { code: Some(28) }));
+    }
+
+    #[test]
+    fn a_closed_door_excuses_only_for_as_long_as_it_was_closed() {
+        let stage = Stage(Scratch::new("silence-closed"));
+        drop(stage.opens(0, 20_000));
+        // It came at 15 seconds, and 5 seconds later the door closed. So it is not late before 25 more seconds with an open door.
+        assert_eq!([45_000, 45_001, 900_000].map(|now| stage.at(now).is_our_doing(15_000)), [None, Some(Failure::DoorClosed), Some(Failure::DoorClosed)]);
+        let journal = stage.opens(1_000_000, 1_060_000);
+        assert_eq!([1_025_000, 1_025_001].map(|now| stage.at(now).is_our_doing(15_000)), [Some(Failure::DoorClosed), None]);
+        // Somebody starts us again and again. That is no excuse for anybody who was late before.
+        drop(journal);
+        let journal = stage.opens(1_060_400, 1_061_000);
+        assert_eq!(stage.at(1_061_000).is_our_doing(1_010_000), None);
+        drop(journal);
+        assert_eq!(stage.at(1_070_000).is_our_doing(1_010_000), None);
+    }
+
+    /// Its address can be wrong. Nobody would ever hear of it.
+    #[test]
+    fn whoever_never_comes_is_late_after_his_time() {
+        let stage = Stage(Scratch::new("silence-never"));
+        let journal = stage.opens(5_000, 35_001);
+        assert_eq!([35_000, 35_001].map(|now| stage.at(now).never_came()), [Failure::NothingYet, Failure::NeverCame]);
+        drop(journal);
+        assert_eq!(stage.at(35_002).never_came(), Failure::NeverCame);
+        let other = AtTheDoor { script: "other".into(), ..stage.at(900_000) };
+        assert_eq!(other.never_came(), Failure::DoorClosed);
     }
 }

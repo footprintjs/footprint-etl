@@ -8,7 +8,10 @@
 mod chart;
 mod http;
 mod journal;
+mod noted;
 mod onward;
+mod opening;
+mod places;
 mod rounds;
 mod silence;
 #[cfg(test)]
@@ -19,8 +22,10 @@ mod took;
 mod unit;
 pub use chart::pass;
 pub use http::{Bad, Length, Reply, Request, header, is_from_a_page, is_this_computer, read};
-pub use journal::{Begun, Done, Entry, Copy, Journal, Notes, copies, copies_of, open_since};
+pub use journal::{Begun, Done, Entry, Copy, Journal, Notes, copies, copies_of};
+pub use noted::Noted;
 pub use onward::{NoReply, Onward};
+pub use opening::{Is, Opened};
 pub use rounds::{Rhythm, Round, Rounds};
 pub use silence::AtTheDoor;
 pub use took::Took;
@@ -28,13 +33,16 @@ pub use unit::Unit;
 
 use crate::time::Time;
 use chart::{Counter, lines, options};
+use places::{Place, Places};
 use footprint_rs::{Flow, Run};
 use std::borrow::Cow;
 use std::cell::Cell;
 use std::io::{BufReader, ErrorKind, Read};
 use std::net::{IpAddr, Shutdown, SocketAddr, TcpListener, TcpStream};
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
+use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 pub struct Door {
@@ -48,8 +56,6 @@ pub struct Door {
     /// Gets the whole record of a pass that the database did not take.
     pub record: Option<Arc<dyn Fn(&Run) + Send + Sync>>,
 }
-/// So many at the same time. Whoever comes then waits at the door.
-const MOST_AT_ONCE: usize = 64;
 /// So long a script may be silent in the middle of its request.
 const SILENCE: Duration = Duration::from_secs(60);
 /// So soon it has to say what it wants. A place is not for somebody who only holds the door.
@@ -57,7 +63,7 @@ const HEAD: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 10 });
 
 /// Only for programs on this computer: the logins that pass here are not hidden.
 pub fn listen(at: &str) -> Result<TcpListener, String> {
-    let at: SocketAddr = at.parse().map_err(|_| format!("{at:?} is no address like 127.0.0.1:8087"))?;
+    let at: SocketAddr = at.parse().map_err(|_| if at.contains('@') { "the address to listen at holds a login. It is only a number of this computer and a port, like 127.0.0.1:8087".into() } else { format!("{at:?} is no address like 127.0.0.1:8087") })?;
     if !at.ip().is_loopback() {
         return Err(format!("{} can be reached from other computers. Only 127.0.0.1 and the like are allowed", IpAddr::from(at.ip())));
     }
@@ -72,9 +78,9 @@ impl Door {
     pub fn run(self: &Arc<Self>, listener: &TcpListener, stop: &dyn Fn() -> bool, patience: Duration) -> Result<(), String> {
         listener.set_nonblocking(true).map_err(|e| e.kind().to_string())?;
         self.journal.begin(self.time.clocks().wall);
-        let (chart, busy) = (Arc::new(pass()), Arc::new(AtomicUsize::new(0)));
+        let (_tidies, chart, places) = (Tidies::of(self), Arc::new(pass()), Arc::<Places>::default());
         while !stop() {
-            if busy.load(Ordering::Acquire) >= MOST_AT_ONCE {
+            if !places.is_there_one() {
                 std::thread::sleep(Duration::from_millis(5));
                 continue;
             }
@@ -85,27 +91,24 @@ impl Door {
             let script = match accepted {
                 Ok((script, _)) => script,
                 Err(_) => {
-                    self.journal.tend();
                     crate::door::system::has_something(listener, Duration::from_millis(200));
                     continue;
                 }
             };
-            busy.fetch_add(1, Ordering::AcqRel);
-            let (door, chart, one) = (self.clone(), chart.clone(), Leaves(busy.clone()));
+            let (door, chart, place) = (self.clone(), chart.clone(), places.take());
             // Without a thread the script sees that the connection ends, as with a database that has too much to do.
             let _ = std::thread::Builder::new().name("pass".into()).spawn(move || {
-                let _one = one;
-                door.one(&chart, script);
+                door.one(&chart, script, place);
             });
         }
         let end = Instant::now() + patience;
-        while busy.load(Ordering::Acquire) > 0 && Instant::now() < end {
+        while !places.is_nobody_there() && Instant::now() < end {
             std::thread::sleep(Duration::from_millis(10));
         }
         Ok(())
     }
 
-    fn one(&self, chart: &Flow, script: TcpStream) {
+    fn one(&self, chart: &Flow, script: TcpStream, place: Place) {
         if script.set_nonblocking(false).and_then(|()| script.set_write_timeout(Some(SILENCE))).is_err() {
             return;
         }
@@ -124,7 +127,8 @@ impl Door {
         let from = from.filter(|name| self.scripts.iter().any(|known| known == name)).map(Into::into);
         let target = target.into_owned();
         let path = target.split('?').next().unwrap_or_default();
-        let saves = request.method == "POST" && (path.ends_with("/api/v2/write") || path.ends_with("/write"));
+        // The ways of InfluxDB 1, 2 and 3.
+        let saves = request.method == "POST" && ["/write", "/api/v2/write", "/api/v3/write_lp"].iter().any(|way| path.ends_with(way));
         let begun = |lines, bytes| {
             static NEXT: AtomicU64 = AtomicU64::new(0);
             let at = self.time.clocks().wall;
@@ -141,12 +145,45 @@ impl Door {
             }
         };
         let begun = begun(lines(&request), request.body.len());
-        let counter = Arc::new(Counter::new((self.journal.clone(), self.onward.clone(), self.time.clone()), request, target, begun, script));
+        let counter = Arc::new(Counter::new((self.journal.clone(), self.onward.clone(), self.time.clone()), request, target, begun, script, place));
         let run = chart.run_with(options(counter));
         if let (Ok(run), Some(record)) = (run, &self.record)
             && run.state.get(chart::TOOK.name()).is_some_and(|took| took != Took::Yes.word())
         {
             record(&run);
+        }
+    }
+}
+/// Our folder is kept in order beside all of this, so that nobody at the door has to wait for a slow disk. It ends with this.
+struct Tidies {
+    ends: Option<Sender<()>>,
+    work: Option<JoinHandle<()>>,
+}
+impl Tidies {
+    fn of(door: &Door) -> Self {
+        let (ends, ended) = channel();
+        let (journal, time) = (door.journal.clone(), door.time.clone());
+        let work = move || {
+            for n in 0u32.. {
+                let is_last = ended.recv_timeout(Duration::from_millis(200)) != Err(RecvTimeoutError::Timeout);
+                journal.tend(time.clocks().wall, is_last);
+                if is_last {
+                    return;
+                }
+                // Once a second where something new has come, and once a minute everywhere.
+                if n % 5 == 0 {
+                    journal.tidy(time.clocks().wall, n % 300 == 0);
+                }
+            }
+        };
+        Self { ends: Some(ends), work: std::thread::Builder::new().name("tidies".into()).spawn(work).ok() }
+    }
+}
+impl Drop for Tidies {
+    fn drop(&mut self) {
+        drop(self.ends.take());
+        if let Some(work) = self.work.take() {
+            let _ = work.join();
         }
     }
 }
@@ -177,13 +214,6 @@ fn refuse(script: &TcpStream, code: Option<u16>, why: &str) {
     // Many say all that they have before they listen. When nobody hears them out, they only see a broken connection.
     let says = Says { script, end: Cell::new(Some(Instant::now() + HEAD)) };
     let _ = std::io::copy(&mut &says, &mut std::io::sink());
-}
-/// One less is busy, also when it crashed.
-struct Leaves(Arc<AtomicUsize>);
-impl Drop for Leaves {
-    fn drop(&mut self) {
-        self.0.fetch_sub(1, Ordering::AcqRel);
-    }
 }
 
 /// `/from/disks/api/v2/write?org=x` is from `disks`, and the database gets `/api/v2/write?org=x`.

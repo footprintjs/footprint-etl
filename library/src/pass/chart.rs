@@ -8,6 +8,7 @@
 use super::http::{Reply, Request, header};
 use super::journal::{Begun, Done, Entry, Journal};
 use super::onward::{NoReply, Onward};
+use super::places::Place;
 use super::took::Took;
 use super::unit::Unit;
 use crate::steps::step;
@@ -29,6 +30,7 @@ pub(super) struct Counter {
     /// Nothing: it does not want to save anything, so there is nothing to note.
     pub begun: Option<Begun>,
     pub script: TcpStream,
+    pub place: Place,
     now: Mutex<Now>,
 }
 #[derive(Default)]
@@ -41,9 +43,9 @@ struct Now {
 /// The copy waits so long for the answer of the database, in thousandths of a second.
 const FIRST: i64 = 1000;
 impl Counter {
-    pub fn new(ports: (Arc<Journal>, Arc<Onward>, Arc<dyn Time>), request: Request, target: String, begun: Option<Begun>, script: TcpStream) -> Self {
+    pub fn new(ports: (Arc<Journal>, Arc<Onward>, Arc<dyn Time>), request: Request, target: String, begun: Option<Begun>, script: TcpStream, place: Place) -> Self {
         let (journal, onward, time) = ports;
-        Self { journal, onward, time, request, target, begun, script, now: Mutex::default() }
+        Self { journal, onward, time, request, target, begun, script, place, now: Mutex::default() }
     }
     fn now(&self) -> MutexGuard<'_, Now> {
         self.now.lock().unwrap_or_else(|e| e.into_inner())
@@ -56,7 +58,7 @@ impl Counter {
         let body = self.begun.as_ref().and_then(|begun| begun.lines).map(|_| (&*self.request.body, Unit::of(&self.target)));
         let kept = match &self.begun {
             None | Some(Begun { from: None, .. } | Begun { lines: Some(0), .. }) => false,
-            Some(Begun { id, from: Some(from), .. }) => self.journal.copy(from, id, body, self.time.clocks().wall).is_ok() && body.is_some(),
+            Some(Begun { id, from: Some(from), .. }) => self.journal.copy(from, id, body).is_ok() && body.is_some(),
         };
         self.now().copy = Some(kept);
         kept
@@ -104,7 +106,10 @@ fn send(s: &mut Scope<'_>) -> Result<()> {
         if counter.time.steady() - begun >= FIRST {
             counter.keep();
         }
-        is_there(&counter.script)
+        // Or it has only said all that it wanted to say, and still listens. Nobody can tell, so in any case it gets its answer.
+        if !is_there(&counter.script) {
+            counter.place.step_aside();
+        }
     });
     let ms = counter.time.steady() - begun;
     s.put(MS, ms)?;
