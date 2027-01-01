@@ -562,6 +562,7 @@ Its rules:
    request that could be read in two ways, 413 for one that is too large, and 403 for a page in a browser. None of these requests goes on
    to the database, and none of them leaves a copy.
    Why the last one: any page from anywhere can send something to this computer with the browser of somebody here.
+   A proxy in between has nothing to say either: its "200" only means that the way is open, so curl keeps that to itself.
 3. **The database first, then the script, then we.** A full disk of ours costs us a fact, and the database nothing. Only while the
    database lets us wait for more than a second do we make our copy meanwhile.
 4. **We never send anything twice.** Whether a script tries again is its own business.
@@ -580,6 +581,8 @@ Its rules:
    **A closed door excuses only for as long as it was closed.** So the door writes down when it was there, with a sign of life every five
    seconds, and only the time without it is taken off a script's silence. Whoever was late before that stays late. A script that never
    came at all has its time from the moment at which the door first knew its name, and then the facts say "it has never come".
+   A clock that was ahead looks like a long sleep. When it goes back, nothing that lies ahead of it counts any more. And whoever reads does
+   not wait for the first sign after a sleep: a door without one for 15 seconds was not there, whatever its lock says.
 9. **A round is what belongs together.** A script can send its lines in many parts, so everything that comes shortly after one another is
    one round, but never longer than nine tenths of its rhythm. Parts can overlap, and the one that came first can be done last. So the
    order in which they came decides, and not the order in which they were noted. Only a clock that was set back changes that. A part is done
@@ -609,6 +612,10 @@ belong to another user. Then nobody can see whether the door is open, and our fa
 A text in a line that goes over several lines is not understood: the protocol of InfluxDB does not allow it, and our facts count its parts as
 lines that nobody can use. Whatever is packed (`Content-Encoding: gzip`) goes on as it is, but there are no facts about it.
 A script that reads the database through the same address works, too, and is not noted.
+When a copy could not be made, the number before it stays in our facts with its own time, until the script would be late. Only then they say
+why there is no newer one. And while a clock is ahead, nobody can tell that from a sleep.
+On a computer that is on for only a part of each day, only that part counts. So a daily script that has stopped is late after about six days
+when the computer is on for eight hours a day. We cannot know at which hour it should have come.
 
 Small differences that a script could see if it looked for them: an answer comes when all of it is there, and not piece by piece. Lines after
 the body (trailers) are dropped, in both directions. An answer with a line in its head that has no colon is none for curl, so the
@@ -625,11 +632,14 @@ from elsewhere can read it with somebody's browser. The page loads nothing from 
 **Red wins:** whatever is wrong now is red wherever it is shown, and has its reason in words. **One cause is one trouble:** when a script
 does not come, its missing numbers stand under it, and not beside it. A database that does not answer is a trouble of the database, and
 not of each script that waits for it. What has not come so far, right after the beginning, is no trouble.
-**What is over is over:** when a script comes again, or the database answers again, what our last look said about it is no news any more,
-and the page says that our next look reads it.
+**What is over is over, and nothing else is:** when a script comes again, or the database answers again, what our last look said about that
+silence is no news any more, and the page says that our next look reads it. So the notebook writes down when our last look was, and only what
+came after that can be news. It excuses only the silence, and only when nobody at all had come: one system that is missing while the others are
+there is missing for itself, whatever its script does.
 
 What the page says, and whom it blames, stands in a file without any page in it (`app/src/show/page/says.js`). So it has stories of its
-own that check it (`app/tests/page.mjs`), and planted mistakes like everything else.
+own that check it (`app/tests/page.mjs`), and planted mistakes like everything else. That the red gets onto the page is checked with a page
+of paper (`app/tests/screen.mjs`), which has only what our script needs of a browser. Both need `node`.
 
 What it does not have: the four answers of a person (ask again now, leave it alone, it is gone for good, I know about it), and the
 flowchart of a look that went wrong. The rule for the answers, when they come: the loop never waits for a person. Only the sick source waits.

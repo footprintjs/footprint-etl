@@ -60,6 +60,9 @@ pub(super) fn who_is_missing(s: &mut Scope<'_>) -> Result<()> {
         missing.extend(own.iter().find(|t| Area::of(**t) == area).map(|trouble| Missing { area, who: String::new(), trouble: *trouble }));
     }
     let notes = &mut pocket.notes;
+    if !now.readings.is_empty() {
+        notes.looked = Some(moment.wall);
+    }
     let before = tell::Moment { at: moment.at, wall: moment.wall, looks: notes.looks - 1 };
     now.over = tell::compare(&mut notes.open, missing, before, |open| shows(&desk, &now, open));
     let mut cases: Vec<_> = waiting(&notes.open).map(|open| case(open, moment.at, notes.looks)).collect();

@@ -333,14 +333,46 @@ fn the_screen_and_the_facts_blame_the_right_one() {
     let (pass, _run, _show) = (begin("pass"), begin("run"), begin("show"));
     until("the door is open", || TcpStream::connect(door).is_ok());
     let now = || data(screen, "/now");
+    let copies = folder.0.join("etl/pass/copies");
+    let mode = |mode| std::fs::set_permissions(&copies, std::fs::Permissions::from_mode(mode)).unwrap();
     let why = || now()["sources"][0]["came"]["seen"]["kind"].clone();
     until("nothing has come", || why() == "nothing_yet" && now()["troubles"] == 0 && now()["scripts"][0]["state"] == "waiting");
     let mut script = TcpStream::connect(door).unwrap();
     script.write_all(b"POST /from/disks/api/v2/write HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 5\r\n\r\na b=1").unwrap();
     until("the database lets it wait", || now()["scripts"][0]["state"] == "hangs" && why() == "no_answer_yet" && now()["troubles"] == 1);
+    mode(0o500);
+    until("while we cannot write nobody knows if it still waits", || now()["scripts"][0]["waits"] == 0);
+    mode(0o700);
+    until("it waits", || now()["scripts"][0]["state"] == "hangs");
     drop(pass);
     until("the door is closed", || now()["scripts"][0]["state"] == "closed" && now()["door"]["open"] == false);
     let _pass = begin("pass");
     until("the door says that it was cut off", || now()["scripts"][0]["rounds"][0]["ours"] == true);
     until("and the facts say it, too", || why() == "door_ended");
+}
+
+/// Finding: after a single pause the page said for hours that all was well, whatever was missing.
+#[test]
+fn a_pause_that_is_over_hides_nothing_after_our_next_look() {
+    let (base, _) = database();
+    let (folder, door, screen) = ready(base);
+    folder.settings(|s| s["pass"]["scripts"][0]["every_s"] = json!(1));
+    let running = folder.up();
+    until("the door is open", || TcpStream::connect(door).is_ok());
+    let all = "load,node=a cpu=1\nload,node=b cpu=2\nload,node=c cpu=3";
+    save(door, all).unwrap();
+    until("there is a copy", || folder.says(&["learn", "etl/settings.json"]).1.contains("\"load\" has 3 things"));
+    drop(running);
+    let _running = folder.up();
+    let now = || data(screen, "/now");
+    let comes = |lines: &str| until("it is saved", || save(door, lines).is_some_and(|heard| heard.contains(" 204 ")));
+    until("everybody is there", || { comes(all); now()["sources"][0]["came"]["value"] == 3 && now()["sources"][0]["troubles"] == 0 });
+    until("it pauses, and our look sees that", || now()["sources"][0]["kinds"] == json!(["old"]));
+    let is_back = || now()["scripts"][0]["is_back"] == true;
+    // From now on it comes again, and one of the three does not.
+    until("only one is missing", || { comes("load,node=a cpu=1\nload,node=b cpu=2"); now()["sources"][0]["came"]["value"] == 2 && now()["sources"][0]["kinds"] == json!(["old"]) });
+    let since = Instant::now();
+    until("we have looked since then", || { comes("load,node=a cpu=1\nload,node=b cpu=2"); !is_back() });
+    assert!(since.elapsed() < Duration::from_secs(5), "{:?}", since.elapsed());
+    assert_eq!((&now()["scripts"][0]["state"], &now()["troubles"]), (&json!("fine"), &json!(1)));
 }

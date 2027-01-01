@@ -52,6 +52,13 @@ impl AtTheDoor {
         if let Is::Hidden(code) = door.is {
             return Some(Failure::NotNoted { code: Some(code) });
         }
+        // Without a place to write its signs of life cannot be seen either.
+        if door.is == Is::Open
+            && door.is_silent(self.now())
+            && let Some(cannot) = self.cannot_keep()
+        {
+            return Some(cannot);
+        }
         // Only the time in which the door was closed excuses anybody. Who was late before that stays late.
         let now = self.now();
         if now - last - door.was_closed(last, now) <= self.rhythm.oldest() {
@@ -107,6 +114,32 @@ mod tests {
         assert_eq!([stage.at(31_001).is_our_doing(1000), Some(stage.at(31_001).never_came())], [refused; 2], "nobody can see whether it is open");
         fs::set_permissions(lock, fs::Permissions::from_mode(0o600)).unwrap();
         drop(journal);
+    }
+
+    /// Our look can come sooner than the first sign of life after that.
+    #[test]
+    fn right_after_the_computer_slept_nobody_is_blamed() {
+        let stage = Stage(Scratch::new("silence-slept"));
+        let _journal = stage.opens(0, 40_000);
+        assert_eq!([39_000, 9_000].map(|last| stage.at(90_000).is_our_doing(last)), [Some(Failure::DoorClosed), None], "who was late before stays late");
+        // Or is there only no place for its signs?
+        let copies = stage.0.path("p/copies");
+        fs::set_permissions(&copies, fs::Permissions::from_mode(0o500)).unwrap();
+        let says = stage.at(90_000).is_our_doing(39_000);
+        fs::set_permissions(&copies, fs::Permissions::from_mode(0o700)).unwrap();
+        assert_eq!(says, Some(Failure::NotNoted { code: Some(13) }));
+    }
+
+    /// A full disk makes a file and takes nothing for it. So it really has to write something.
+    #[test]
+    fn whoever_tries_writes_as_much_as_a_note_needs() {
+        let stage = Stage(Scratch::new("silence-try"));
+        let _journal = stage.opens(0, 10);
+        let (way, path) = (stage.0.path("way"), stage.0.path("p/copies/.try"));
+        assert!(std::process::Command::new("mkfifo").arg(&way).status().unwrap().success());
+        std::os::unix::fs::symlink(&way, path).unwrap();
+        let came = std::thread::spawn(move || fs::read(way).unwrap().len());
+        assert_eq!((stage.at(10).cannot_keep(), came.join().unwrap()), (None, 4096));
     }
 
     /// This file takes nothing, like a disk that is full. Only Linux has it.

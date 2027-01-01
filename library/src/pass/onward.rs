@@ -147,6 +147,8 @@ impl Onward {
             // The other pipe stands where its error output would be.
             say("data-binary", b"@/dev/fd/2");
         }
+        // A proxy in between says "200", too, when the way is open. That is no answer of the database.
+        all.extend(b"suppress-connect-headers\n");
         all.extend(b"http1.1\nsilent\ninclude\ngloboff\npath-as-is\n");
         if is_head {
             all.extend(b"head\n");
@@ -336,6 +338,34 @@ mod tests {
             let strange = Base::new(|_| text.into());
             assert_eq!(onward(&format!("http://{}", strange.at), 5).send(&request("POST", &[], b"a"), "/", &|| ()).err().unwrap().took, Took::Unreadable);
         }
+    }
+
+    /// With `https` a proxy only opens the way, and says "200" for that. Whatever it says, only the database can say "taken".
+    #[test]
+    fn what_a_proxy_says_is_no_answer_of_the_database() {
+        let through = |says: &'static [u8]| {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let at = listener.local_addr().unwrap();
+            // It plays both: first the proxy, and then, on the same line, the database.
+            std::thread::spawn(move || {
+                let (mut line, _) = listener.accept().unwrap();
+                for answer in [says, b"HTTP/1.1 401 Unauthorized\r\nContent-Length: 2\r\n\r\nno"] {
+                    let (mut text, mut some) = (Vec::<u8>::new(), [0; 1000]);
+                    while !text.windows(4).any(|end| end == b"\r\n\r\n") {
+                        match std::io::Read::read(&mut line, &mut some) {
+                            Ok(n) if n > 0 => text.extend(&some[..n]),
+                            _ => return,
+                        }
+                    }
+                    line.write_all(answer).unwrap();
+                }
+            });
+            let words = ["/usr/bin/curl", "--proxytunnel", "--proxy", &format!("http://{at}")].map(Into::into);
+            let to = Onward::new("http://db.example:8086", Program { command: words.into(), ..curl() }, Duration::from_secs(5), None).unwrap();
+            to.send(&request("POST", &[], b"a b=1"), "/write", &|| ()).map(|reply| (reply.code, reply.body)).map_err(|no| no.took)
+        };
+        assert_eq!(through(b"HTTP/1.1 200 Connection established\r\n\r\n"), Ok((401, b"no".to_vec())));
+        assert_eq!(through(b"HTTP/1.1 407 Who are you\r\nContent-Length: 0\r\n\r\n"), Err(Took::NoAnswer));
     }
 
     /// Nobody gives up as long as something moves. Only when nothing does, the limit counts.

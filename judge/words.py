@@ -30,7 +30,7 @@ KINDS = {
     'silent': ('no_sign_of_life', PROGRAM, 'the program ended without a goodbye, or the computer was off'),
     'stopped': ('nobody_asked', PROGRAM, 'somebody stopped the program'),
     'late': ('nobody_asked', PROGRAM, 'the look before took too long, or the computer slept'),
-    'door_closed': ('our_error', PROGRAM, 'our door was closed, so nothing could come'),
+    'door_closed': ('our_error', PROGRAM, 'our door was closed for a part of the time, so nothing could come then'),
     'door_ended': ('our_error', PROGRAM, 'our door broke in the middle of it, so nobody knows whether the database took it'),
     'not_sent_on': ('our_error', PROGRAM, 'we could not send it on'),
     'not_noted': ('our_error', PROGRAM, 'we could not write down what came'),

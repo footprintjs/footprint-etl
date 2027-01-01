@@ -92,7 +92,8 @@ it was switched on again. It only shows it. Nothing is installed. On a Mac it be
   somebody or the computer's own service manager has to start `up`. Start it always as the same user, and not once with `sudo`: then our
   folder belongs to somebody else, and we can neither write our notes nor see whether the door is open.
 - 64 requests go through at the same time. More than that wait for a moment. **Whoever has given us everything may leave:** we still send
-  all of it on, however slow the line is.
+  all of it on, however slow the line is. 64 more can be on their way like that. Only when even more than that have left and your database
+  does not answer, a new request can wait until we have given up one of them (`limit_s`).
 - We take the whole request first, and then we send it. So over a slow line a script with little patience (`timeout=6`) can hear "no answer"
   although its lines arrive, where it would have got one without us. Give such a script more time. When it sends the same lines again,
   your database has each point once, as long as the lines have their own times.
@@ -112,6 +113,8 @@ it was switched on again. It only shows it. Nothing is installed. On a Mac it be
   another name (`host.docker.internal`). To the database it is `https` when
   your address says so. When your database has a certificate that this computer does not know, name its file in `certificate`.
 - When your computer sends all web requests through a proxy, the script must not do that for `127.0.0.1` (`NO_PROXY=127.0.0.1`).
+  And the door itself does **not** use the proxy of your computer. When your database can only be reached through one, name it in `pass`:
+  `"curl": {"command": ["/usr/bin/curl"], "settings": {"https_proxy": "http://proxy.example:3128"}}`. This was only tried with an invented proxy.
 - The login of the script goes through us to your database. We never write it down and never show it. The copies of the lines are files that
   only your user can read, and they go after an hour (`keep_s`). Of each script the newest one stays, and as long as it needs for two
   rounds and a little more, all of them. Nobody keeps more than 10,000 copies or 256 MB of one script. When more than that comes at once,

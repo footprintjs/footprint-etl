@@ -35,9 +35,9 @@ impl Opening {
         let mut new = before.unwrap_or_else(|| Self { alive: at, ..Self::default() });
         new.was_away(new.alive, at);
         new.alive = at;
+        new.nothing_after(at);
         let known = std::mem::take(&mut new.expected);
-        // On a clock that was ahead it may have been later than now.
-        new.expected = scripts.map(|name| (name.clone(), known.get(name).map_or(at, |since| at.min(*since)))).collect();
+        new.expected = scripts.map(|name| (name.clone(), known.get(name).copied().unwrap_or(at))).collect();
         new
     }
     /// It is open now. `false`: that is known already. `is_last`: it ends, so this one counts in any case.
@@ -50,7 +50,20 @@ impl Opening {
             self.was_away(self.alive, now);
         }
         self.alive = now;
+        if quiet < 0 {
+            self.nothing_after(now);
+        }
         true
+    }
+    /// What is written down for later than now comes from a clock that was ahead. It would excuse everybody until then.
+    fn nothing_after(&mut self, now: i64) {
+        self.closed.iter_mut().for_each(|(_, until)| *until = now.min(*until));
+        self.closed.retain(|(from, until)| until > from);
+        self.expected.values_mut().for_each(|since| *since = now.min(*since));
+    }
+    #[cfg(test)]
+    pub fn last(&self) -> i64 {
+        self.alive
     }
     fn was_away(&mut self, from: i64, until: i64) {
         // Whoever sets the clock back closes nothing.
@@ -96,8 +109,13 @@ impl Opened {
     }
     /// For how much of this time nobody could come, because of us.
     pub fn was_closed(&self, from: i64, until: i64) -> i64 {
-        let now = (self.is == Is::Closed).then_some((self.about.alive, until));
+        // Right after the computer slept its lock says "open", and it has not said yet that it was away.
+        let now = (self.is == Is::Closed || (self.is == Is::Open && self.is_silent(until))).then_some((self.about.alive, until));
         self.about.closed.iter().copied().chain(now).map(|(begin, end)| (end.min(until) - begin.max(from)).max(0)).sum::<i64>().min((until - from).max(0))
+    }
+    /// It has given no sign for too long.
+    pub fn is_silent(&self, now: i64) -> bool {
+        now - self.about.alive > ASLEEP
     }
     /// Since when this script can come. Nothing: the door has never opened with it.
     pub fn expected(&self, script: &str) -> Option<i64> {
@@ -123,9 +141,20 @@ mod tests {
         // It ends, and a new one opens a minute later, with another script.
         let mut door = opens(Some(door), 1_075_000, &["disks", "clients"]);
         assert_eq!((door.closed.clone(), door.expected["disks"], door.expected["clients"]), (vec![(1_015_000, 1_075_000)], 1_000_000, 1_075_000));
+        // 15 seconds without a sign can still be a busy computer. More than that is a sleep.
+        let mut busy = opens(None, 0, &[]);
+        assert!(busy.sign(15_000, false) && busy.closed.is_empty() && busy.sign(30_001, false));
+        assert_eq!(busy.closed, [(15_000, 30_001)]);
         // The computer slept for an hour. And then somebody set the clock back.
         assert!(door.sign(4_675_000, false) && door.sign(2_000_000, false) && door.sign(2_005_000, false));
-        assert_eq!(door.closed[1..], [(1_075_000, 4_675_000)]);
+        assert_eq!(door.closed[1..], [(1_075_000, 2_000_000)], "what lies ahead of the clock excuses nobody");
+        // So it was only the clock, for a minute, and before that nothing was closed. A script that is new then is not expected later.
+        let mut ahead = opens(None, 1_000_000, &[]);
+        assert!(ahead.sign(900_000_000, false));
+        ahead = opens(Some(ahead), 900_001_000, &["clients"]);
+        assert!(ahead.sign(1_060_000, false) && ahead.closed == [(1_000_000, 1_060_000)] && ahead.expected["clients"] == 1_060_000);
+        let back = Opening { alive: 9_000_000, closed: vec![(5, 10), (1_050_000, 9_000_000)], ..ahead };
+        assert_eq!(opens(Some(back), 1_070_000, &[]).closed, [(5, 10), (1_050_000, 1_070_000)]);
         assert_eq!(opens(Some(door), 900_000, &["disks"]).expected["disks"], 900_000);
     }
 
@@ -135,6 +164,8 @@ mod tests {
         let of = |is| Opened { is, about: about.clone() };
         assert_eq!([(0, 1000), (150, 505), (200, 500), (600, 1000), (1000, 0)].map(|(from, until)| of(Is::Open).was_closed(from, until)), [110, 55, 0, 0, 0]);
         assert_eq!([(0, 1000), (600, 1000), (950, 1000), (600, 800)].map(|(from, until)| of(Is::Closed).was_closed(from, until)), [210, 100, 50, 0]);
+        // Its last sign is from 900.
+        assert_eq!([15_900, 15_901].map(|until| of(Is::Open).was_closed(0, until)), [110, 15_111], "its lock says open, but it has just slept");
         assert_eq!(of(Is::Hidden(13)).was_closed(600, 1000), 0);
     }
 

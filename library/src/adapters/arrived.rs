@@ -6,7 +6,7 @@
 use super::influx::Format;
 use crate::ask::{Answer, Failure, Field, Line, Source, Stamp};
 use crate::pass::{AtTheDoor, Copy, Noted, Rhythm};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::io::ErrorKind;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
@@ -81,7 +81,8 @@ impl Source for Arrived {
                 known.take(answer, copy, round);
             }
         }
-        known.forget(|copy| copies.iter().any(|there| there.path == *copy));
+        let there: HashSet<&PathBuf> = copies.iter().map(|copy| &copy.path).collect();
+        known.forget(|copy| there.contains(copy));
         // What is packed hides everything that came before it.
         let newest = rounds.last().map_or(&[][..], |(its, _)| &copies[its.clone()]);
         if newest.iter().all(|copy| copy.is_packed) {
@@ -231,11 +232,16 @@ mod tests {
         Stage { journal, source: source(&folder, &clock), clock, folder }
     }
     impl Stage {
+        /// The door is open until then.
+        fn at(&self, now: i64) {
+            self.clock.set(now);
+            self.journal.stays_open(now);
+        }
         fn sends(&self, at: i64, text: &str) {
             self.sends_in(Some(Unit::Billionths), at, text);
         }
         fn sends_in(&self, unit: Option<Unit>, at: i64, text: &str) {
-            self.clock.set(at);
+            self.at(at);
             self.journal.copy("disks", &format!("{at}-0"), Some((text.as_bytes(), unit))).unwrap();
             self.journal.tidy(at, true);
         }
@@ -380,9 +386,15 @@ mod tests {
     fn when_nothing_comes_our_own_door_is_asked_first() {
         let stage = stage();
         stage.sends_in(None, T, &format!("load,node=a cpu=1 {T}"));
-        stage.clock.set(T + RHYTHM.oldest() + 1);
+        stage.at(T + RHYTHM.oldest() + 1);
         assert_eq!(stage.says(), [format!("a - 1 {T}")], "the door is open, so its age says it");
         drop(stage.journal);
+        assert!(stage.source.ask(Duration::ZERO).is_ok(), "it was late before the door closed");
+        // And here the door closes in time.
+        let stage = self::stage();
+        stage.sends_in(None, T, &format!("load,node=a cpu=1 {T}"));
+        drop(stage.journal);
+        stage.clock.set(T + RHYTHM.oldest() + 1);
         assert_eq!(stage.source.ask(Duration::ZERO), Err(Failure::DoorClosed));
         stage.clock.set(T + RHYTHM.oldest());
         assert!(stage.source.ask(Duration::ZERO).is_ok(), "it is not late at all");
@@ -392,7 +404,7 @@ mod tests {
     fn what_is_packed_is_told_and_not_taken_for_silence() {
         let stage = stage();
         stage.sends_in(None, T, &format!("load,node=a cpu=1 {T}"));
-        stage.clock.set(T + 300_000);
+        stage.at(T + 300_000);
         stage.journal.copy("disks", &format!("{}-1", T + 300_000), None).unwrap();
         assert_eq!(stage.has_no_answer(), Failure::Packed);
         stage.sends_in(None, T + 600_000, "load,node=a cpu=4");
@@ -417,10 +429,10 @@ mod tests {
         // The next round is small. As long as it goes on, those of the round before still count.
         stage.sends(T + 300_000, &format!("load,node=n0 cpu=2i {}", ns(T + 300_000)));
         assert_eq!(missed(), Ok((500, Some("not_kept"))));
-        stage.clock.set(T + 300_000 + 270_000);
+        stage.at(T + 300_000 + 270_000);
         assert_eq!(missed(), Ok((500, None)));
         // One of this round has no copy. Somebody with no lines at all has nothing to lose.
-        stage.clock.set(T + 600_000);
+        stage.at(T + 600_000);
         notes(T + 600_000, true);
         stage.sends(T + 600_000, &format!("load,node=n0 cpu=3i {}", ns(T + 600_000)));
         stage.journal.note(&Entry::Done(Done { begun: Begun { lines: Some(0), ..begun(T + 600_002) }, took: Took::Yes, code: Some(204), ms: 5, copy: false })).unwrap();
@@ -432,18 +444,18 @@ mod tests {
         stage.journal.note(&Entry::Done(large)).unwrap();
         assert_eq!(missed().unwrap().1, Some("not_kept"));
         // From a clock that was two hours ahead. Since then it is right, and this one hides nothing.
-        stage.clock.set(T + 7_200_000);
+        stage.at(T + 7_200_000);
         notes(T + 7_200_000, false);
         assert!(missed().is_err());
-        stage.clock.set(T + 900_000);
+        stage.at(T + 900_000);
         stage.sends(T + 900_000, "load,node=n0 cpu=1");
         assert_eq!(missed().unwrap().1, Some("not_kept"), "the one of the round before");
         // When it comes, and there has been no copy for long, nobody says that it is late.
         notes(T + 1_700_000, false);
-        stage.clock.set(T + 1_700_000);
+        stage.at(T + 1_700_000);
         stage.journal.tend(T + 1_700_000, false);
         assert_eq!(missed(), Err(Failure::NotNoted { code: None }));
-        stage.clock.set(T + 1_700_000 + RHYTHM.oldest() + 1);
+        stage.at(T + 1_700_000 + RHYTHM.oldest() + 1);
         assert_eq!(missed().unwrap().1, None, "now it really does not come");
     }
 
@@ -457,7 +469,7 @@ mod tests {
         stage.sends(T, &format!("load,node=a cpu=1i {}", ns(T - 5000)));
         (0..135).for_each(|n| stage.journal.tend(T + n * 5000, false));
         let missed = |later: i64| {
-            stage.clock.set(T + later);
+            stage.at(T + later);
             stage.source.ask(Duration::ZERO).map(|answer| answer.missed.map(crate::reasons::Kind::word))
         };
         assert_eq!([missed(600_000), missed(600_001), missed(660_000)], [Ok(None), Ok(Some("no_answer_yet")), Ok(Some("no_answer_yet"))]);
@@ -509,7 +521,7 @@ mod tests {
         stage.journal.note(&Entry::Begun(begun)).unwrap();
         stage.sends(T, "load,node=a cpu=1i");
         (0..135).for_each(|n| stage.journal.tend(T + n * 5000, false));
-        stage.clock.set(T + 670_000);
+        stage.at(T + 670_000);
         assert_eq!(stage.has_no_answer(), Failure::NoAnswerYet);
         let mode = |mode| std::fs::set_permissions(stage.folder.path("p/copies"), std::fs::Permissions::from_mode(mode)).unwrap();
         mode(0o500);
@@ -527,7 +539,7 @@ mod tests {
         // As long as the next round goes on, the one before still counts.
         stage.sends(T + 300_000, &format!("load,node=a cpu=1i {}", ns(T + 300_000)));
         assert_eq!(sent(), ["a", "b"]);
-        stage.clock.set(T + 300_000 + 270_000);
+        stage.at(T + 300_000 + 270_000);
         assert_eq!(sent(), ["a"]);
     }
 
@@ -538,7 +550,7 @@ mod tests {
             let begun = Begun { id: format!("{at}-0"), from: Some("disks".into()), at, lines: Some(lines), bytes: 9 };
             stage.journal.note(&Entry::Done(Done { begun, took: Took::Yes, code: Some(204), ms: 1, copy: lines > 0 })).unwrap();
         };
-        stage.clock.set(T + 660_000);
+        stage.at(T + 660_000);
         assert_eq!(stage.has_no_answer(), Failure::NeverCame);
         note(T + 1, 0);
         assert_eq!(stage.source.ask(Duration::ZERO), Ok(Answer::default()));

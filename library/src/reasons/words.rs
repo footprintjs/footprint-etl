@@ -118,7 +118,7 @@ list! {
         Silent = "silent", "the program ended without a goodbye, or the computer was off";
         Stopped = "stopped", "somebody stopped the program";
         Late = "late", "the look before took too long, or the computer slept";
-        DoorClosed = "door_closed", "our door was closed, so nothing could come";
+        DoorClosed = "door_closed", "our door was closed for a part of the time, so nothing could come then";
         DoorEnded = "door_ended", "our door broke in the middle of it, so nobody knows whether the database took it";
         NotSentOn = "not_sent_on", "we could not send it on";
         NotNoted = "not_noted", "we could not write down what came";

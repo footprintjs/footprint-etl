@@ -3,12 +3,12 @@ use crate::settings::App;
 use footprint_etl::adapters::{Delivered, RowsReader};
 use footprint_etl::book::{Reader, View};
 use footprint_etl::card::then;
-use footprint_etl::notebook::{Health, troubles_by_source};
+use footprint_etl::notebook::{Health, LastLook};
 use footprint_etl::pass::{Done, Is, Notes, Opened, Rhythm, Round, Rounds};
 use footprint_etl::shape::Things;
 use footprint_etl::time::{RealTime, Time, Wall};
 use serde_json::{Value, json};
-use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -59,16 +59,15 @@ impl<'a> State<'a> {
         let is_lost = is != Is::Open || pass.is_some_and(|pass| self.scripts.iter().any(|(name, rhythm, _)| self.waits_long(name, *rhythm, clocks.wall) && pass.at_the_door(name, *rhythm).cannot_keep().is_some()));
         let waits = |name: &str| self.notes.iter().flat_map(Notes::in_the_middle).filter(|begun| !is_lost && begun.from.as_deref() == Some(name)).map(|begun| begun.at).collect::<Vec<_>>();
         let health = Health::of(&beside(&self.app.book, ".notes"), &clocks);
-        let troubles = troubles_by_source(&beside(&self.app.book, ".notes")).unwrap_or_default();
-        let (sources, looked) = self.sources(&troubles);
+        let look = LastLook::of(&beside(&self.app.book, ".notes")).unwrap_or_default();
         let value = json!({
             "now": clocks.wall,
             "pace_s": self.app.settings.pace,
             "door": pass.map(|pass| json!({"open": is == Is::Open, "hidden": matches!(is, Is::Hidden(_)), "listen": pass.listen, "database": pass.database, "strangers": self.strangers})),
-            "scripts": self.scripts.iter().map(|(name, rhythm, rounds)| script(name, *rhythm, rounds, &waits(name), door.as_ref(), looked, clocks.wall)).collect::<Vec<_>>(),
+            "scripts": self.scripts.iter().map(|(name, rhythm, rounds)| script(name, *rhythm, rounds, &waits(name), door.as_ref(), look.at, clocks.wall)).collect::<Vec<_>>(),
             "collector": health.map_or_else(|error| json!({"unreadable": error.kind().to_string()}), |health| json!(health)),
-            "troubles": troubles.values().sum::<usize>(),
-            "sources": sources,
+            "troubles": look.troubles.values().map(Vec::len).sum::<usize>(),
+            "sources": self.sources(&look),
         });
         self.last = Some((Instant::now(), value.clone()));
         value
@@ -85,12 +84,12 @@ impl<'a> State<'a> {
         let last = Wall(view.eras.wall_end(view.alive.known).0 - 1);
         question(&view, rows.as_ref(), last)
     }
-    /// Each source, and how many came at the last look, or why nobody knows that. And when that look was.
-    fn sources(&self, troubles: &BTreeMap<String, usize>) -> (Value, Option<i64>) {
+    /// Each source, and how many came at the last look, or why nobody knows that. 
+    fn sources(&self, look: &LastLook) -> Value {
         let all = &self.app.settings.shape.sources;
         let at_the_door = |name: &str| self.app.arriving.iter().find(|known| known.source == name).map(|known| known.script.clone());
         let about_the_database = |name: &str| self.scripts.iter().find(|(script, ..)| Delivered::shape(script).name == name).map(|(script, ..)| script.clone());
-        let (came, looked) = self.ask(|view, rows, at| {
+        let came = self.ask(|view, rows, at| {
             let of = |source: &footprint_etl::shape::Source, thing: Option<&str>, value: Option<&str>| then(view, rows, source, thing, value, at).ok().map(|answers| json!(answers.last()));
             let about = |source: &footprint_etl::shape::Source| {
                 // How it goes with the database is about one script, and the reason stands there.
@@ -99,18 +98,20 @@ impl<'a> State<'a> {
                 let came = of(source, None, None).filter(|came| script.is_none() || !came["why"].is_null());
                 (came.or_else(|| of(source, script.as_deref(), None)), not_taken)
             };
-            Some((all.iter().map(about).collect::<Vec<_>>(), at.0))
-        }).unzip();
+            Some(all.iter().map(about).collect::<Vec<_>>())
+        });
+        let troubles = |name: &str| look.troubles.get(name).map_or(&[][..], Vec::as_slice);
         let line = |(n, source): (usize, &footprint_etl::shape::Source)| json!({
             "name": source.name,
             "script": at_the_door(&source.name),
             "database_for": about_the_database(&source.name),
             "expected": if let Things::Listed(names) = &source.things { Some(names.len()) } else { None },
-            "troubles": troubles.get(&source.name).copied().unwrap_or(0),
+            "troubles": troubles(&source.name).len(),
+            "kinds": troubles(&source.name).iter().map(|kind| kind.word()).collect::<BTreeSet<_>>(),
             "came": came.as_ref().and_then(|came| came[n].0.clone()),
             "not_taken": came.as_ref().and_then(|came| came[n].1.as_ref()).map(|found| found["value"].clone()),
         });
-        (all.iter().enumerate().map(line).collect(), looked)
+        all.iter().enumerate().map(line).collect()
     }
     /// Everybody in this source, and each of his numbers.
     pub fn source(&self, n: usize) -> Option<Value> {
@@ -139,12 +140,11 @@ fn beside(path: &Path, ending: &str) -> PathBuf {
 /// It did not come for too long, or the database let it wait for too long. That is over, and our last look was before that. So what our
 /// facts say about it is no news any more.
 fn is_back(rhythm: Rhythm, rounds: &Rounds, looked: Option<i64>) -> bool {
-    // A look says only in which second it was.
-    let is_new = |round: &Round| looked.is_some_and(|at| round.until > at - 1000);
+    let is_new = |round: &Round| looked.is_some_and(|at| round.until >= at * 1000);
     let after_a_pause = rounds.all.iter().zip(rounds.all.iter().skip(1)).any(|(before, round)| is_new(round) && round.from - before.until > rhythm.oldest());
     after_a_pause || rounds.all.iter().any(|round| is_new(round) && round.slowest > rhythm.together())
 }
-/// `waits`: when those came that still wait for an answer. `looked`: when our last look was.
+/// `waits`: when those came that still wait for an answer. `looked`: in which second our last look began.
 fn script(name: &str, rhythm: Rhythm, rounds: &Rounds, waits: &[i64], door: Option<&Opened>, looked: Option<i64>, now: i64) -> Value {
     let last = rounds.all.back();
     // Whoever waits for the database has come.
@@ -270,12 +270,12 @@ mod tests {
             script("x", rhythm, &rounds, &[], Some(&open), Some(looked), 62_000)["is_back"] == true
         };
         let paused = [(0, 5, Took::Yes), (60_000, 5, Took::Yes)];
-        assert_eq!([55_000, 61_004, 61_005].map(|looked| is_back(&paused, looked)), [true, true, false]);
+        assert_eq!([55, 60, 61].map(|looked| is_back(&paused, looked)), [true, true, false]);
         // It hung, and then everything went quickly again.
         let hung = [(20_000, 5, Took::Yes), (30_000, 20_000, Took::Yes), (40_000, 10_000, Took::Yes), (60_000, 5, Took::Yes)];
-        assert_eq!([45_000, 52_000].map(|looked| is_back(&hung, looked)), [true, false]);
+        assert_eq!([45, 51].map(|looked| is_back(&hung, looked)), [true, false]);
         // It comes as always, or it is refused.
-        assert!(!is_back(&[(40_000, 5, Took::Yes), (50_000, 5, Took::Yes), (60_000, 5, Took::Yes)], 45_000));
-        assert!(!is_back(&[(0, 5, Took::Yes), (60_000, 5, Took::Busy)], 55_000));
+        assert!(!is_back(&[(40_000, 5, Took::Yes), (50_000, 5, Took::Yes), (60_000, 5, Took::Yes)], 45));
+        assert!(!is_back(&[(0, 5, Took::Yes), (60_000, 5, Took::Busy)], 55));
     }
 }

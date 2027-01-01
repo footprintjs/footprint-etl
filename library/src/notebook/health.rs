@@ -3,6 +3,7 @@
 use super::file::Seen;
 use super::{NotebookFile, Notes};
 use crate::explained::explained;
+use crate::reasons::Kind;
 use crate::tell::{About, Area, Open, about};
 use crate::time::{Clocks, Line, Wall};
 use std::collections::BTreeMap;
@@ -30,11 +31,20 @@ explained! {
 /// So many troubles are listed.
 const LISTED: usize = 20;
 
-/// How many troubles each source has right now: the source itself, or something in it. All of them, but not those that nobody has to
-/// do anything about.
-pub fn troubles_by_source(notebook: &Path) -> std::io::Result<BTreeMap<String, usize>> {
-    let notes: Notes = NotebookFile::read(notebook)?.text.and_then(|text| serde_json::from_slice(&text).ok()).unwrap_or_default();
-    Ok(notes.troubles_by_source())
+/// What our last look found, for somebody who also knows what has come since then.
+#[derive(Clone, PartialEq, Eq, Debug, Default)]
+pub struct LastLook {
+    /// In which second of the clock on the wall it began. Nothing: nobody has looked so far.
+    pub at: Option<i64>,
+    /// The troubles of each source: of the source itself, or of something in it. All of them, but not those that nobody has to do
+    /// anything about.
+    pub troubles: BTreeMap<String, Vec<Kind>>,
+}
+impl LastLook {
+    pub fn of(notebook: &Path) -> std::io::Result<Self> {
+        let notes: Notes = NotebookFile::read(notebook)?.text.and_then(|text| serde_json::from_slice(&text).ok()).unwrap_or_default();
+        Ok(Self { at: notes.looked, troubles: notes.troubles_by_source() })
+    }
 }
 impl Health {
     /// Ask the notebook at this place. `now`: the clocks of this computer.
@@ -51,10 +61,10 @@ impl Notes {
     fn troubles(&self) -> impl Iterator<Item = &Open> {
         self.open.iter().filter(|open| !open.hidden && !open.trouble.kind.is_calm())
     }
-    fn troubles_by_source(&self) -> BTreeMap<String, usize> {
-        let mut all = BTreeMap::new();
+    fn troubles_by_source(&self) -> BTreeMap<String, Vec<Kind>> {
+        let mut all = BTreeMap::<_, Vec<_>>::new();
         for open in self.troubles() {
-            *all.entry(about(open).source).or_default() += 1;
+            all.entry(about(open).source).or_default().push(open.trouble.kind);
         }
         all
     }
@@ -82,7 +92,6 @@ impl Notes {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::reasons::Kind;
     use crate::tell::BELOW;
     use serde_json::json;
 
@@ -136,7 +145,7 @@ mod tests {
         let calm = Open { trouble: Kind::NothingYet.into(), ..open(Area::Numbers, &["u"], false) };
         let notes = Notes { open: all.into_iter().chain([calm]).collect(), ..notes() };
         let by_source = notes.troubles_by_source();
-        assert_eq!(["s", "t", "u"].map(|name| by_source.get(name)), [Some(&1), Some(&1), None]);
+        assert_eq!(["s", "t", "u"].map(|name| by_source.get(name)), [Some(&vec![Kind::NotThere]), Some(&vec![Kind::NotThere]), None]);
         let health = notes.health(&clocks(50_000, 100, "a"), true);
         let since = Wall(50_000).to_string();
         assert_eq!(health.troubles, 3);

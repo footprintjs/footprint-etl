@@ -154,6 +154,12 @@ impl Journal {
         }
         Ok(())
     }
+    /// For the checks: it was open until then, without a pause.
+    #[cfg(test)]
+    pub fn stays_open(&self, until: i64) {
+        let last = self.ours().opening.as_ref().map_or(until, Opening::last);
+        (last..until).step_by(10_000).chain([until]).for_each(|now| self.tend(now, now == until));
+    }
     /// From now on. Whatever is noted as begun and not as done was cut off before this.
     pub fn begin(&self, at: i64) {
         let mut ours = self.ours();

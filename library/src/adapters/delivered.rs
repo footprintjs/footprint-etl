@@ -106,6 +106,7 @@ mod tests {
         /// At this time. A new start says the same.
         fn says(&self, now: i64) -> Result<Says, Failure> {
             self.clock.set(now);
+            self.journal.iter().for_each(|open| open.stays_open(now));
             let of = |source: &Delivered| source.ask(Duration::ZERO).map(|answer| answer.lines.into_iter().map(|l| (l.why, l.values, l.time)).collect::<Vec<_>>());
             let now = of(&self.source);
             assert_eq!(of(&self.source), now, "nothing new changes nothing");
@@ -161,8 +162,8 @@ mod tests {
         stage.note("disks", 1000, Some(5), Took::Yes);
         stage.note("disks", 640_000, Some(5), Took::Yes);
         (0..133).for_each(|n| stage.journal.as_ref().unwrap().tend(n * 5000, false));
-        assert_eq!(stage.says(662_000), Ok((None, numbers([5, 0, 0]), Stamp::At(1000))));
-        // Now the door is closed, and it is still not late.
+        assert_eq!(stage.says(661_000), Ok((None, numbers([5, 0, 0]), Stamp::At(1000))));
+        // Now the door is closed. The round before would be late by that, and the newest one is not.
         stage.journal = None;
         assert_eq!(stage.says(690_000), Ok((None, numbers([5, 0, 0]), Stamp::At(1000))));
     }
@@ -200,6 +201,10 @@ mod tests {
         // Nothing comes any more, and the door stands open.
         assert_eq!(stage.says(3_000_000).unwrap().2, Stamp::At(1_100_000));
         stage.journal = None;
-        assert_eq!(stage.says(3_000_000), Err(Failure::DoorClosed));
+        assert_eq!(stage.says(3_700_000).unwrap().2, Stamp::At(1_100_000), "it was late before the door closed");
+        let mut stage = Stage::new();
+        stage.note("disks", 1000, Some(5), Took::Yes);
+        stage.journal = None;
+        assert_eq!(stage.says(700_000), Err(Failure::DoorClosed));
     }
 }

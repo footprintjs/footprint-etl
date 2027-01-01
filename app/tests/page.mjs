@@ -1,28 +1,9 @@
 // Whom does the page blame? Each story is what /now says, and the page has to say who it was. Run by page.rs.
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { file, gone, legend, load, play, round, saved, script, world } from './world.mjs';
 
-globalThis.PLANTED = Number(process.env.PLANTED ?? 0);
-const text = readFileSync(new URL('../src/show/page/says.js', import.meta.url), 'utf8');
-const page = new Function(`${text}\nreturn { tell: (n, l) => { now = n; legend = l; }, scriptSays, sourceAnswer, doorSays, baseSays, collectorSays, troubles, isBad, count, long, upper };`)();
+const page = new Function(`${file('says.js')}\nreturn { tell: (n, l) => { now = n; legend = l; }, scriptSays, sourceAnswer, doorSays, baseSays, collectorSays, troubles, isBad, count, long, upper };`)();
 
-const legend = {
-  calm: ['nothing_yet', 'packed'],
-  kind: {
-    nothing_yet: { why: 'nothing_yet', says: 'nothing has come so far' }, never_came: { why: 'nothing_yet', says: 'it has never come' }, old: { why: 'old', says: 'too old' },
-    door_closed: { why: 'door', says: 'our door was closed' }, not_noted: { why: 'door', says: 'we could not write it down' }, not_kept: { why: 'door', says: 'there was too much to keep' },
-    not_there: { why: 'not_there', says: 'it was not in the answer' }, no_answer_yet: { why: 'wait', says: 'it has not answered so far' }, not_allowed: { why: 'login', says: 'it refused the login' },
-  },
-  why: { not_there: { says: 'it is not there' }, old: { says: 'it is too old' }, door: { says: 'we were not there' }, nothing_yet: { says: 'nothing came' } },
-  about: { numbers: 'The numbers', database: 'The rows' },
-};
-const round = (change) => ({ from: 1000, until: 2000, count: 2, lines: 10, not_taken: 0, slowest_ms: 7, means: null, ours: false, passes: [], ...change });
-const script = (change) => ({ name: 'disks', every_s: 300, late_after_s: 660, state: 'fine', is_back: false, waits: 0, waits_s: null, silent_s: 1, rounds: [round()], ...change });
-// What comes from the script, and how it goes with the database.
-const load = (change) => ({ name: 'load', script: 'disks', database_for: null, expected: 3, troubles: 0, came: { value: 3 }, ...change });
-const saved = (change) => ({ name: 'saved', script: null, database_for: 'disks', expected: 1, troubles: 0, not_taken: 0, came: { value: 1 }, ...change });
-const gone = (kind) => ({ why: legend.kind[kind].why, means: legend.why[legend.kind[kind].why]?.says ?? kind, seen: { kind } });
-const world = (change) => ({ now: 9000, pace_s: 10, door: { open: true, hidden: false, listen: 'here', database: 'there', strangers: 0 }, scripts: [script()], sources: [load(), saved()], troubles: 0, collector: { looks: true, runs: true, the_first_of_them: [] }, ...change });
 /** Everything that is red, in few words. */
 function red(change) {
   const its = world(change);
@@ -58,7 +39,7 @@ const stories = {
   },
   'a folder that we may not see is the door, too'() {
     const all = red({ door: { open: false, hidden: true, listen: 'here', database: 'there' }, scripts: [script({ state: 'hidden' })], sources: [load({ troubles: 1, came: gone('not_noted') })], troubles: 1 });
-    assert.deepEqual([all.who, all.count], ['The door', 1]);
+    assert.deepEqual([all.boxes, all.who, all.count], ['door load', 'The door', 1]);
     assert.match(all.what, /belongs to somebody else/);
   },
   'what we could not write down is no fault of the script'() {
@@ -70,6 +51,7 @@ const stories = {
     const all = red({ scripts: [script({ state: 'hangs', waits: 2, waits_s: 300 })], sources: [load({ troubles: 1, came: gone('no_answer_yet') }), saved({ troubles: 1, came: gone('no_answer_yet') })], troubles: 2 });
     assert.deepEqual([all.boxes, all.who, all.count], ['base load saved', 'Your InfluxDB', 1]);
     assert.match(all.what, /has not answered disks for 5 minutes.*1 thing is missing/);
+    assert.equal(page.sourceAnswer(load({ came: gone('no_answer_yet') })).text, 'the database has not answered so far');
   },
   'a refusal is at the script and the database, and our own failure at the door'() {
     const refused = { rounds: [round({ not_taken: 2, lines: 0, means: 'it refused the login' })], state: 'trouble' };
@@ -82,6 +64,38 @@ const stories = {
   'whoever has come again is no trouble until our next look'() {
     const all = red({ scripts: [script({ is_back: true })], sources: [load({ troubles: 1, came: gone('old') }), saved()], troubles: 1 });
     assert.deepEqual([all.boxes, all.count], ['', 0]);
+  },
+  'whoever has come again excuses only the silence'() {
+    const back = [script({ is_back: true })], first = (kind) => ({ looks: true, the_first_of_them: [{ about: 'numbers', who: 'load / c', source: 'load', kind, since: '2027-01-01T10:20:30.000Z' }] });
+    // The others were there at our last look, so this one was missing for itself.
+    const one = red({ scripts: back, sources: [load({ troubles: 1, kinds: ['old'], came: { value: 2 } }), saved()], troubles: 1, collector: first('old') });
+    assert.deepEqual([one.boxes, one.who, one.count], ['load', 'load / c', 1]);
+    // Nobody was there, and only for some of them it was the silence.
+    const other = red({ scripts: back, sources: [load({ troubles: 3, kinds: ['not_there', 'old'], came: { value: 0 } }), saved()], troubles: 3, collector: first('not_there') });
+    assert.deepEqual([other.boxes, other.count], ['load', 3]);
+    assert.equal(red({ scripts: back, sources: [load({ troubles: 3, kinds: ['old'], came: { value: 0 } }), saved()], troubles: 3 }).count, 0);
+    // And we ourselves still cannot write anything down.
+    const ours = red({ scripts: back, sources: [load({ troubles: 1, came: gone('not_noted') }), saved()], troubles: 1 });
+    assert.deepEqual([ours.boxes, ours.who], ['door load', 'The door']);
+  },
+  'what we could not send on is one trouble with all that it lacks'() {
+    const large = [script({ state: 'trouble', rounds: [round({ not_taken: 2, means: 'we could not send it on', ours: true })] })];
+    const all = red({ scripts: large, sources: [load({ troubles: 1, kinds: ['not_kept'], came: { value: 2 } }), saved()], troubles: 1, collector: { looks: true, the_first_of_them: [{ about: 'numbers', who: 'load / c', source: 'load', kind: 'not_kept', since: '2027-01-01T10:20:30.000Z' }] } });
+    assert.deepEqual([all.who, all.what, all.count], ['disks', 'we could not send it on. 1 thing is missing in our facts because of it', 1]);
+    assert.equal(red({ scripts: large, sources: [load({ troubles: 1, came: gone('not_kept') }), saved()], troubles: 1 }).count, 1);
+  },
+  'more than we keep is told at the door, and with its own words'() {
+    const all = red({ sources: [load({ troubles: 1, came: gone('not_kept') }), saved()], troubles: 1 });
+    assert.deepEqual([all.boxes, all.who, all.what], ['door load', 'The door', 'there was too much to keep: disks']);
+    const one = red({ sources: [load({ troubles: 1, kinds: ['not_kept'], came: { value: 2 } }), saved()], troubles: 1, collector: { looks: true, the_first_of_them: [{ about: 'numbers', who: 'load / c', source: 'load', kind: 'not_kept', since: '2027-01-01T10:20:30.000Z' }] } });
+    assert.equal(one.what, 'there was too much to keep, since 10:20:30');
+  },
+  'before our first look nothing is red'() {
+    for (const why of ['nobody_asked_yet', 'before_the_first_look']) assert.deepEqual([red({ sources: [load({ came: { why, means: why } })] }).boxes, page.sourceAnswer(load({ came: { why, means: why } })).text], ['', 'not looked at yet']);
+  },
+  'of all that wait, the longest time counts'() {
+    const two = [script({ state: 'hangs', waits: 1, waits_s: 30 }), script({ name: 'clients', state: 'hangs', waits: 1, waits_s: 90 })];
+    assert.match(red({ scripts: two }).what, /disks, clients for 90 seconds/);
   },
   'one thing that is missing has its own line, and what is calm has none'() {
     const first = (kind) => [{ about: 'numbers', who: 'load / b', source: 'load', kind, since: '2027-01-01T10:20:30.000Z' }];
@@ -102,6 +116,7 @@ const stories = {
   'lines that nobody could use are told'() {
     page.tell(world({}), legend);
     assert.equal(page.sourceAnswer(load({ came: { value: 3, not_used: 1 } })).text, '3 of 3 came, 1 line not used');
+    assert.equal(page.sourceAnswer(load({ troubles: 3, came: { value: 0, not_used: 3 } })).text, '0 of 3 came, 3 missing');
     assert.equal(page.sourceAnswer(load({ expected: null, came: { value: 1, not_used: 0 } })).text, '1 thing came');
   },
   'without a door there is nothing about it'() {
@@ -111,9 +126,4 @@ const stories = {
     assert.deepEqual([page.count(1, 'line', 'lines'), page.count(2500, 'line', 'lines'), page.long(119), page.long(120), page.long(7200), page.upper('ab')], ['1 line', '2,500 lines', '119 seconds', '2 minutes', '2 hours', 'Ab']);
   },
 };
-let wrong = 0;
-for (const [name, story] of Object.entries(stories)) {
-  try { story(); } catch (error) { wrong += 1; console.log(`${name}: ${error.message}`); }
-}
-console.log(`${Object.keys(stories).length} stories, ${wrong} wrong`);
-process.exit(wrong ? 1 : 0);
+play(stories);
