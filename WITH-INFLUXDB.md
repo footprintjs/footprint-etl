@@ -17,9 +17,43 @@ your script ──▶ footprint-etl ──▶ your InfluxDB ──▶ your tool,
   the script wait for more than a second do we make the copy meanwhile, so that our facts go on.
 - Our facts go into files of our own. Nothing of ours is ever written into your database.
 
+## Get the program
+
+It is ready for these computers. It needs `curl`, which a Mac and nearly every Linux server have, and nothing else.
+
+| Computer | Name of the download |
+|---|---|
+| Linux, Intel or AMD (`uname -m` says `x86_64`) | `linux-x86_64` |
+| Linux, ARM (`aarch64`) | `linux-arm64` |
+| Mac with an M chip (`arm64`), macOS 13 or newer | `mac-arm64` |
+| Mac with Intel (`x86_64`), macOS 13 or newer | `mac-x86_64` |
+
+Linux means one with glibc 2.28 or newer: RHEL 8, Debian 10, Ubuntu 20.04 and what came after them, but not Alpine. Each package was tried
+on AlmaLinux 8 and 9, Debian 12 and Ubuntu 22.04 (Intel) or Ubuntu 24.04 (ARM), and on macOS 15. Write the name of yours into the first line:
+
+```bash
+name=footprint-etl-0.1.0-linux-x86_64
+page=https://github.com/footprintjs/footprint-etl/releases/download/v0.1.0
+curl -fLO $page/$name.tar.gz -O $page/SHA256SUMS
+```
+
+Look whether it came whole. It has to say `OK` (on a Mac `shasum -a 256` in place of `sha256sum`):
+
+```bash
+grep $name SHA256SUMS | sha256sum -c
+```
+
+```bash
+tar xzf $name.tar.gz && cd $name && export PATH="$PWD:$PATH"
+```
+
+On a Mac get it with `curl`, as above, and not with a browser. The program is not signed by Apple, and a Mac refuses to start what came
+through a browser. To build it yourself: [`README.md`](README.md#try-it).
+
 ## Try it with an invented database
 
-Build the program first ([`README.md`](README.md#try-it)). Then, each in a window of its own:
+It needs `python3` for the invented database and the invented script. Each of these in a window of its own, and in each one first
+`cd` into the folder of the program and the `export` from above:
 
 ```bash
 cp -R app/example-door /tmp/etl-door && cd /tmp/etl-door && python3 database.py 18086 taken.lines
@@ -83,9 +117,12 @@ Begin with **one script that matters little**, and if you can, with a test bucke
 5. Look at your tool. It has to show what it always showed. Then take the next script.
 
 **Going back:** write the old address into the settings of the script again. That is all. Nothing in your database has to be repaired.
+**To take it away:** first all old addresses, then end `up` (or take the service away, as its file says), and delete the two folders: the one
+of the program and `etl`.
 
 **So that it always runs:** `footprint-etl service etl/settings.json` shows the file with which the computer starts it by itself, also after
-it was switched on again. It only shows it. Nothing is installed. On a Mac it begins when this user logs in, and not before.
+it was switched on again. It only shows it. Nothing is installed. The file
+names the program where it is now, so put its folder into its final place first. On a Mac it begins when this user logs in, and not before.
 
 ## What you should know before
 

@@ -16,7 +16,8 @@ There are two ways to use it:
 
 ## Try it
 
-Build it first. It needs Rust 1.88 or newer and SQLite. A Mac has SQLite. On Ubuntu or Debian the package is `libsqlite3-dev`. Cargo
+There are ready programs for Mac and Linux: [`WITH-INFLUXDB.md`](WITH-INFLUXDB.md#get-the-program). To build it yourself, you need Rust 1.88
+or newer and SQLite 3.37 or newer. macOS 13 has it. On Ubuntu or Debian the package is `libsqlite3-dev`. Cargo
 gets our flowchart engine by itself, in one exact version. The program is then `target/release/footprint-etl`, and the lines below call
 it `footprint-etl`.
 
