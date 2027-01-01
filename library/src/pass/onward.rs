@@ -2,7 +2,10 @@
 //!
 //! The computer's own `curl` does it, so an address with `https` works like one without, and nothing new is needed. The login never
 //! stands in its command line, where others on this computer could read it, and in no file. Curl gets it through a pipe.
-use super::http::{Reply, Request, header, headers, is_of_the_connection};
+//!
+//! We can die at any moment, and curl goes on without us. So nothing that it has from us may look whole when it is not: the length of
+//! the body is said before the body, and only the last one of its orders allows it to speak to anybody.
+use super::http::{Reply, Request, header, is_of_the_connection};
 use super::took::Took;
 use crate::adapters::Program;
 use crate::adapters::program::Cut;
@@ -12,7 +15,6 @@ use std::process::Stdio;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-/// It has no `Debug` on purpose: the address can hold a login.
 #[derive(Clone)]
 pub struct Onward {
     /// Where the database is: `https://db.example:8086`.
@@ -30,6 +32,12 @@ pub struct NoReply {
 }
 /// So long it may take until there is a connection.
 const CONNECT_S: u64 = 20;
+/// When the script has left, it takes at most so long until we leave, too. It may have gone without waiting for an answer, and then the
+/// database still has to get all of it. But whoever gave up must not keep his place for as long as the database may take.
+const LEFT: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 10 });
+/// On a Mac whatever is opened is open for everybody who is started at the same moment. Then nobody would see its end. So whoever opens
+/// or starts something in this program holds this.
+pub(super) static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
 /// An answer may not be longer.
 const MOST_REPLY: usize = 256 * 1024 * 1024;
 
@@ -40,18 +48,26 @@ impl Onward {
         if host.is_empty() || host.starts_with('/') || !to.bytes().all(|b| b.is_ascii_graphic()) || to.contains(['?', '#']) {
             return Err("the address of the database is not understood".into());
         }
+        // Curl would say it for everybody who comes without one.
+        if host.split('/').next().is_some_and(|host| host.contains('@')) {
+            return Err("the address of the database holds a login. Leave it out here. Each script says its own login, and we pass it on".into());
+        }
         if limit.as_secs() == 0 {
             return Err("sending on to the database needs some seconds".into());
         }
         Ok(Self { to: to.into(), curl, limit, certificate })
     }
 
-    /// Exactly this request, only with another address. `target`: the path and all after it.
-    pub fn send(&self, request: &Request, target: &str) -> Result<Reply, NoReply> {
-        let end = Instant::now() + self.limit + Duration::from_secs(2);
+    /// Exactly this request, only with another address. `target`: the path and all after it. `is_there`: does the script still wait?
+    pub fn send(&self, request: &Request, target: &str, is_there: &dyn Fn() -> bool) -> Result<Reply, NoReply> {
+        let (last, mut left) = (Instant::now() + self.limit + Duration::from_secs(2), None);
+        let mut end = || {
+            if left.is_none() && !is_there() {
+                left = Some(last.min(Instant::now() + LEFT));
+            }
+            left.unwrap_or(last)
+        };
         let ours = |_| NoReply { took: Took::NotSent, code: None };
-        // On a Mac a pipe is open for everybody who is started at the same moment. Then nobody would see its end.
-        static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
         let alone = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
         let (body, mut into) = pipe().map_err(ours)?;
         let mut curl = self.curl.clone();
@@ -70,11 +86,11 @@ impl Onward {
                 drop(asks);
                 let _ = into.write_all(&request.body);
             });
-            let said = running.hear(end, MOST_REPLY).map_err(|cut| match cut {
+            let said = running.hear_until(&mut end, MOST_REPLY).map_err(|cut| match cut {
                 Cut::TooLate => NoReply { took: Took::NoAnswer, code: None },
                 Cut::TooLong => NoReply { took: Took::Unreadable, code: None },
             });
-            let ended = running.end(end);
+            let ended = running.end(end());
             // It ends here in any case, and with it the writing.
             drop(running);
             let (said, ended) = (said?, ended.ok_or(NoReply { took: Took::NoAnswer, code: None })?);
@@ -86,7 +102,7 @@ impl Onward {
         })
     }
 
-    /// The same as on a command line, one line for each word. The body is the last one.
+    /// The same as on a command line, one line for each word.
     fn orders(&self, request: &Request, target: &str) -> Vec<u8> {
         let mut all: Vec<u8> = vec![];
         let mut say = |name: &str, value: &[u8]| {
@@ -100,8 +116,8 @@ impl Onward {
             }
             all.extend(b"\"\n");
         };
+        say("proto", b"-all");
         say("url", format!("{}{target}", self.to).as_bytes());
-        say("proto", b"=http,https");
         say("max-time", self.limit.as_secs().to_string().as_bytes());
         say("connect-timeout", CONNECT_S.to_string().as_bytes());
         if let Some(path) = &self.certificate {
@@ -127,6 +143,7 @@ impl Onward {
         }
         let has_length = header(&request.headers, "content-length").or(header(&request.headers, "transfer-encoding")).is_some();
         if has_length && !is_head {
+            say("header", format!("Content-Length: {}", request.body.len()).as_bytes());
             // The other pipe stands where its error output would be.
             say("data-binary", b"@/dev/fd/2");
         }
@@ -134,6 +151,10 @@ impl Onward {
         if is_head {
             all.extend(b"head\n");
         }
+        // How long the body of the answer was. Other lines can come after it.
+        all.extend(b"write-out = \"\\n%{size_download}\"\n");
+        // Until here it may speak to nobody.
+        all.extend(b"proto = \"=http,https\"\n");
         all
     }
 }
@@ -145,22 +166,47 @@ fn without_an_answer(code: i32) -> Took {
         5 | 6 | 7 | 35 | 51 | 53 | 54 | 58 | 59 | 60 | 66 | 77 | 80 | 83 | 90 | 91 => Took::NoConnection,
         // Time was up, or the connection ended in the middle. It may have taken all of it.
         28 | 18 | 52 | 55 | 56 => Took::NoAnswer,
-        _ => Took::NotSent,
+        // Something came back that is no answer.
+        1 | 8 => Took::Unreadable,
+        // It did not understand us, or could not even begin.
+        2 | 3 | 4 | 26 | 27 | 43 | 48 => Took::NotSent,
+        // Only where it is sure do we say that it was not sent.
+        _ => Took::NoAnswer,
     }
 }
+/// What curl wrote: all heads, the body, whatever lines came after it, and how long the body was.
 fn read(text: &[u8]) -> Option<Reply> {
-    let mut rest = text;
+    let at = text.iter().rposition(|b| *b == b'\n')?;
+    let (mut rest, long) = (&text[..at], std::str::from_utf8(&text[at + 1..]).ok()?.parse::<usize>().ok()?);
     loop {
-        let end = rest.iter().position(|b| *b == b'\n')?;
-        let first = std::str::from_utf8(rest[..end].trim_ascii_end()).ok()?;
-        rest = &rest[end + 1..];
-        let (version, after) = first.split_once(' ')?;
-        let (code, words) = after.split_once(' ').unwrap_or((after, ""));
-        let code: u16 = code.parse().ok().filter(|_| version.starts_with("HTTP/1."))?;
-        let headers = headers(&mut rest, &mut (1024 * 1024)).ok()?;
+        let first = line(&mut rest)?.trim_ascii_end();
+        let (code, words) = first.strip_prefix(b"HTTP/1.")?.split_at_checked(2)?.1.split_at_checked(3)?;
+        let code: u16 = std::str::from_utf8(code).ok()?.parse().ok()?;
+        let headers = headers(&mut rest)?;
         // "Go on" and the like are not the answer yet.
         if code >= 200 {
-            return Some(Reply { code, words: words.into(), headers, body: rest.to_vec() });
+            return Some(Reply { code, words: words.strip_prefix(b" ").unwrap_or(words).to_vec(), headers, body: rest.get(..long)?.to_vec() });
+        }
+    }
+}
+fn line<'a>(rest: &mut &'a [u8]) -> Option<&'a [u8]> {
+    let (line, after) = rest.split_at(rest.iter().position(|b| *b == b'\n')?);
+    *rest = &after[1..];
+    Some(line.strip_suffix(b"\r").unwrap_or(line))
+}
+/// The database may say what it likes. However odd it is, the script gets it as it is.
+fn headers(rest: &mut &[u8]) -> Option<Vec<(String, Vec<u8>)>> {
+    let mut all: Vec<(String, Vec<u8>)> = vec![];
+    loop {
+        let line = line(rest)?;
+        match (line.first(), all.last_mut()) {
+            (None, _) => return Some(all),
+            // It belongs to the one before.
+            (Some(b' ' | b'\t'), Some((_, value))) => value.extend([b"\r\n", line].concat()),
+            _ => {
+                let (name, value) = line.split_at(line.iter().position(|b| *b == b':')?);
+                all.push((std::str::from_utf8(name).ok()?.to_owned(), value[1..].trim_ascii().to_vec()));
+            }
         }
     }
 }
@@ -188,8 +234,8 @@ mod tests {
         let body: Vec<u8> = (0..1_000_000u32).map(|n| (n % 251 + n / 251) as u8).collect();
         let headers = [("Host", "us"), ("Authorization", "Token a\"b\\c\\n #=="), ("X-Empty", ""), ("X-Tab", "a\tb"), ("User-Agent", "me/1"), ("Connection", "keep-alive"), ("X-Two", "1"), ("X-Two", "2")];
         let target = "/api/v2/write?org=a%20b&bucket=x[1-3]{a,b}&p=../../c&q=\"\\";
-        let Ok(reply) = onward(&format!("http://{}/", base.at), 10).send(&request("POST", &headers, &body), target) else { panic!("no answer") };
-        assert_eq!((reply.code, reply.words.as_str(), reply.body.as_slice()), (400, "Too Odd", b"\0\xff\r\n".as_slice()));
+        let Ok(reply) = onward(&format!("http://{}/", base.at), 10).send(&request("POST", &headers, &body), target, &|| true) else { panic!("no answer") };
+        assert_eq!((reply.code, reply.words.as_slice(), reply.body.as_slice()), (400, b"Too Odd".as_slice(), b"\0\xff\r\n".as_slice()));
         assert_eq!(header(&reply.headers, "x-say"), Some(b"a\"b\\c".as_slice()));
         let [came] = &base.came()[..] else { panic!("more than one came") };
         assert_eq!((came.method.as_str(), came.target.as_str()), ("POST", target));
@@ -203,19 +249,97 @@ mod tests {
     fn a_question_and_a_look_at_the_head_go_through_too() {
         let base = Base::new(|r| if r.method == "HEAD" { b"HTTP/1.1 200 OK\r\nContent-Length: 9\r\n\r\n".to_vec() } else { b"HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n0\r\n\r\n".to_vec() });
         let onward = onward(&format!("http://{}", base.at), 10);
-        let send = |method: &str, body: &[u8]| onward.send(&request(method, &[], body), "/ping").map(|r| (r.code, r.body)).unwrap();
+        let send = |method: &str, body: &[u8]| onward.send(&request(method, &[], body), "/ping", &|| true).map(|r| (r.code, r.body)).unwrap();
         assert_eq!(send("GET", b""), (200, b"abc".to_vec()));
         assert_eq!(send("HEAD", b""), (200, vec![]));
+        assert_eq!(send("OPTIONS", b""), (200, b"abc".to_vec()));
         assert_eq!(send("DELETE", b""), (200, b"abc".to_vec()));
         // A file would be read, if curl saw more in it than bytes.
         assert_eq!(send("PUT", b"@/etc/hosts"), (200, b"abc".to_vec()));
-        assert_eq!(base.came().iter().map(|r| (r.method.as_str(), r.body.len())).collect::<Vec<_>>(), [("GET", 0), ("HEAD", 0), ("DELETE", 0), ("PUT", 11)]);
+        assert_eq!(base.came().iter().map(|r| (r.method.as_str(), r.body.len())).collect::<Vec<_>>(), [("GET", 0), ("HEAD", 0), ("OPTIONS", 0), ("DELETE", 0), ("PUT", 11)]);
         assert!(base.came()[0].headers.iter().all(|(name, _)| name == "Host"), "curl added something");
+    }
+
+    /// We die in the middle, and curl goes on with what it has until then.
+    #[test]
+    fn half_of_what_we_say_is_never_taken_for_all_of_it() {
+        // It reads for as long as somebody speaks, and keeps every byte.
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let (at, (says, came)) = (listener.local_addr().unwrap(), std::sync::mpsc::channel());
+        std::thread::spawn(move || {
+            for mut stream in listener.incoming().map_while(Result::ok) {
+                let _ = stream.set_read_timeout(Some(Duration::from_millis(300)));
+                let mut text = vec![];
+                let _ = std::io::Read::read_to_end(&mut stream, &mut text);
+                let _ = says.send(text);
+            }
+        });
+        let onward = onward(&format!("http://{at}"), 5);
+        let asked = request("POST", &[("Authorization", "Token t")], b"d,n=a v=12345\nd,n=b v=67890\n");
+        let orders = onward.orders(&asked, "/api/v2/write?org=o&bucket=long");
+        let dies_after = |orders: &[u8], body: &[u8]| {
+            let (from, mut into) = pipe().unwrap();
+            let mut curl = onward.curl.clone();
+            curl.command.extend(["-q", "-K", "-"].map(Into::into));
+            let mut running = curl.start_with(Stdio::piped(), Stdio::piped(), from.into()).unwrap();
+            let mut asks = running.child.stdin.take().unwrap();
+            asks.write_all(orders).unwrap();
+            drop(asks);
+            let _ = into.write_all(body);
+            drop(into);
+            let _ = running.hear(Instant::now() + Duration::from_secs(5), 10_000);
+            running.end(Instant::now() + Duration::from_secs(5));
+        };
+        // Without all of its orders it says nothing at all. Only with the last word may it speak, and by then it has everything else.
+        let last = orders.windows(5).rposition(|word| word == b"=http").unwrap() + 4;
+        for some in (0..last).step_by(7).chain([last]) {
+            dies_after(&orders[..some], b"");
+        }
+        assert!(came.try_recv().is_err(), "it spoke to the database without all of its orders");
+        // And when the body is cut off, the database sees that a part of it is missing.
+        dies_after(&orders, &asked.body[..17]);
+        let text = String::from_utf8(came.recv_timeout(Duration::from_secs(5)).unwrap()).unwrap();
+        let (head, body) = text.split_once("\r\n\r\n").unwrap();
+        assert!(head.contains("Content-Length: 28") && body == "d,n=a v=12345\nd,n", "{text}");
+    }
+
+    #[test]
+    fn an_answer_goes_back_however_odd_it_is() {
+        let odd = [
+            // Lines after the body belong to nobody.
+            (b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\n{1}\r\n0\r\nX-T: t\r\n\r\n".as_slice(), b"HTTP/1.1 200 OK\r\nContent-Length: 3\r\n".as_slice(), b"\r\n\r\n{1}".as_slice()),
+            (b"HTTP/1.1 400 Ung\xfcltig\r\nX: a\x01b\r\nContent-Length: 1\r\n\r\n\n", b"HTTP/1.1 400 Ung\xfcltig\r\nX: a\x01b\r\n", b"\r\n\r\n\n"),
+            (b"HTTP/1.1 200\r\nX: a\r\n  b\r\n\r\nall\n9", b"HTTP/1.1 200 \r\nX: a\r\n  b\r\n", b"\r\n\r\nall\n9"),
+        ];
+        for (text, head, body) in odd {
+            let base = Base::new(|_| text.to_vec());
+            let Ok(reply) = onward(&format!("http://{}", base.at), 5).send(&request("POST", &[], b"a"), "/", &|| true) else { panic!("no answer") };
+            let mut said = vec![];
+            reply.write(&mut said, true).unwrap();
+            assert!(said.starts_with(head) && said.ends_with(body), "{}", String::from_utf8_lossy(&said));
+        }
+        // It spoke, so it may have taken it.
+        let strange = Base::new(|_| b"hello you".to_vec());
+        assert_eq!(onward(&format!("http://{}", strange.at), 5).send(&request("POST", &[], b"a"), "/", &|| true).err().unwrap().took, Took::Unreadable);
+    }
+
+    #[test]
+    fn nobody_waits_for_long_when_the_script_has_left() {
+        let slow = Base::new(|request| {
+            std::thread::sleep(Duration::from_millis(if request.target == "/soon" { 300 } else { 4000 }));
+            b"HTTP/1.1 204 No Content\r\n\r\n".to_vec()
+        });
+        let onward = onward(&format!("http://{}", slow.at), 60);
+        // It may have gone without waiting, and the database still gets all of it.
+        assert!(onward.send(&request("POST", &[], b"a"), "/soon", &|| false).is_ok());
+        let begun = Instant::now();
+        assert_eq!(onward.send(&request("POST", &[], b"a"), "/late", &|| false).err().unwrap().took, Took::NoAnswer);
+        assert!((1..4).contains(&begun.elapsed().as_secs()), "{:?}", begun.elapsed());
     }
 
     #[test]
     fn whatever_goes_wrong_has_its_own_word() {
-        let no_reply = |to: &str, limit| onward(to, limit).send(&request("POST", &[], b"a"), "/").err().unwrap();
+        let no_reply = |to: &str, limit| onward(to, limit).send(&request("POST", &[], b"a"), "/", &|| true).err().unwrap();
         let nobody = { let free = std::net::TcpListener::bind("127.0.0.1:0").unwrap(); free.local_addr().unwrap() };
         assert_eq!(no_reply(&format!("http://{nobody}"), 5), NoReply { took: Took::NoConnection, code: Some(7) });
         let silent = Base::new(|_| { std::thread::sleep(Duration::from_secs(4)); vec![] });
@@ -226,13 +350,13 @@ mod tests {
         assert_eq!(no_reply(&format!("https://{}", rude.at), 5).took, Took::NoConnection);
         let mut gone = onward("http://127.0.0.1:1", 5);
         gone.curl.command = vec!["/there/is/nothing".into()];
-        assert_eq!(gone.send(&request("GET", &[], b""), "/").err(), Some(NoReply { took: Took::NotSent, code: Some(2) }));
+        assert_eq!(gone.send(&request("GET", &[], b""), "/", &|| true).err(), Some(NoReply { took: Took::NotSent, code: Some(2) }));
     }
 
     #[test]
     fn an_address_that_cannot_work_is_refused_at_the_start() {
         let wrong = |to: &str| Onward::new(to, curl(), Duration::from_secs(1), None).is_err();
-        assert!(["", "db:8086", "ftp://db", "http://", "https:///x", "http://a b", "http://a\n", "http://a?x", "http://a#x", "file:///etc/hosts"].into_iter().all(wrong));
+        assert!(["", "db:8086", "ftp://db", "http://", "https:///x", "http://a b", "http://me:secret@db", "http://a\n", "http://a?x", "http://a#x", "file:///etc/hosts"].into_iter().all(wrong));
         assert!(!wrong("https://db.example:8086/influx/"));
         assert!(Onward::new("http://a", curl(), Duration::ZERO, None).is_err());
     }

@@ -12,6 +12,7 @@ use crate::steps::step;
 use crate::time::Time;
 use footprint_rs::{Flow, Key, Operator, Options, Predicate, Result, Retention, Rule, Scope};
 use serde_json::json;
+use std::io::ErrorKind;
 use std::net::{Shutdown, TcpStream};
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -81,7 +82,7 @@ fn begins(s: &mut Scope<'_>) -> Result<()> {
 fn send(s: &mut Scope<'_>) -> Result<()> {
     let counter = counter(s)?;
     let begun = counter.time.steady();
-    let came = counter.onward.send(&counter.request, &counter.target);
+    let came = counter.onward.send(&counter.request, &counter.target, &|| is_there(&counter.script));
     let ms = counter.time.steady() - begun;
     s.put(MS, ms)?;
     s.put(ANSWER, came.as_ref().map_or(0, |reply| reply.code))?;
@@ -89,6 +90,15 @@ fn send(s: &mut Scope<'_>) -> Result<()> {
     let mut now = counter.now();
     (now.came, now.ms) = (Some(came), ms);
     Ok(())
+}
+/// Does the script still wait for its answer? Nobody else uses the connection meanwhile.
+fn is_there(script: &TcpStream) -> bool {
+    let says = script.set_nonblocking(true).and_then(|()| script.peek(&mut [0]));
+    let _ = script.set_nonblocking(false);
+    match says {
+        Ok(bytes) => bytes > 0,
+        Err(error) => matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::Interrupted),
+    }
 }
 fn word(came: &std::result::Result<Reply, NoReply>) -> (Took, Option<i64>) {
     match came {

@@ -40,7 +40,7 @@ fn nobody_can_tell_whether_we_are_in_between() {
     for _ in 0..60 {
         let size = dice.pick(&[0, 1, 10, 500, 70_000, 300_000]) + dice.roll(9) as usize;
         let body: Vec<u8> = (0..size).map(|_| dice.pick(b"ab=, \n\\\"\0\xff\r0123")).collect();
-        let path = dice.pick(&["/api/v2/write?org=o&bucket=b%20c&precision=ns", "/write?db=x", "/api/v2/query?org=o", "/health", "/"]);
+        let path = dice.pick(&["/api/v2/write?org=o&bucket=b%20c&precision=ns", "/write?db=x", "/api/v2/query?org=B\u{fc}ro", "/health", "/"]);
         let in_pieces = dice.roll(3) == 0;
         let request = |before: &str| {
             let mut text = format!("POST {before}{path} HTTP/1.1\r\nHost: {}\r\nAuthorization: Token a\"b\\\r\nContent-Type: text/plain; charset=utf-8\r\nUser-Agent: python/3\r\nAccept-Encoding: gzip, deflate\r\nAccept: */*\r\n", base.at).into_bytes();
@@ -86,9 +86,10 @@ fn what_came_through_is_noted_with_what_came_of_it() {
     say(open.at, &save("/from/stranger/api/v2/write", "a b=1"));
     say(open.at, &save("/api/v2/write", "a b=1"));
     say(open.at, b"GET /from/disks/health HTTP/1.1\r\n\r\n");
-    let packed = String::from_utf8(save(WRITE, "xyz")).unwrap().replace("Host: x", "Content-Encoding: gzip");
+    let packed = String::from_utf8(save(WRITE, "xyz")).unwrap().replace("Host: 127.0.0.1", "Content-Encoding: gzip");
     say(open.at, packed.as_bytes());
-    let all = done(&open, 6);
+    say(open.at, &save(WRITE, &"a b=1\n".repeat(2_000_000)));
+    let all = done(&open, 7);
     let short: Vec<_> = all.iter().map(|d| (d.begun.from.as_deref(), d.begun.lines, d.begun.bytes, d.took.word(), d.code, d.copy)).collect();
     assert_eq!(short, [
         (Some("disks"), Some(2), 25, "yes", Some(204), true),
@@ -97,6 +98,7 @@ fn what_came_through_is_noted_with_what_came_of_it() {
         (None, Some(1), 5, "yes", Some(204), false),
         (None, Some(1), 5, "yes", Some(204), false),
         (Some("disks"), None, 3, "yes", Some(204), false),
+        (Some("disks"), None, 12_000_000, "not_sent", Some(413), false),
     ]);
     let copies = copies(&copies_of(&open.folder.path("p"), "disks")).unwrap();
     let texts: Vec<_> = copies.iter().map(|(_, path)| std::fs::read_to_string(path).unwrap()).collect();
@@ -105,6 +107,40 @@ fn what_came_through_is_noted_with_what_came_of_it() {
     // The login of the database is nowhere.
     let notes = std::fs::read_to_string(open.folder.path("p/passes.jsonl")).unwrap();
     assert!(!notes.contains("4711") && !notes.contains("Token"));
+}
+
+/// Many say all that they have before they listen.
+#[test]
+fn whoever_says_too_much_hears_that_it_was_too_much() {
+    let base = Base::new(|_| OK.to_vec());
+    let open = Open::to(&format!("http://{}", base.at), |door| door.most_bytes = 1000);
+    for _ in 0..5 {
+        let mut stream = std::net::TcpStream::connect(open.at).unwrap();
+        stream.write_all(&save(WRITE, &"a b=1\n".repeat(3_000_000))).expect("nobody heard it out");
+        let mut heard = String::new();
+        std::io::Read::read_to_string(&mut stream, &mut heard).unwrap();
+        assert!(heard.starts_with("HTTP/1.1 413 "), "{heard}");
+    }
+    assert!(base.came().is_empty());
+}
+
+/// Those who gave up do not keep the door from those who come now.
+#[test]
+fn whoever_has_left_keeps_no_place() {
+    let base = Base::new(|request| {
+        if request.body == b"stuck" {
+            std::thread::sleep(Duration::from_secs(8));
+        }
+        OK.to_vec()
+    });
+    let open = Open::to(&format!("http://{}", base.at), |_| ());
+    for _ in 0..MOST_AT_ONCE {
+        std::net::TcpStream::connect(open.at).unwrap().write_all(&save(WRITE, "stuck")).unwrap();
+    }
+    until("all of them are there", || base.came().len() == MOST_AT_ONCE);
+    let begun = Instant::now();
+    assert!(say(open.at, &save(WRITE, "a b=1")).starts_with(b"HTTP/1.1 204"));
+    assert!(begun.elapsed() < Duration::from_secs(4), "{:?}", begun.elapsed());
 }
 
 /// The database comes first. Without a place for our notes it still gets everything.
@@ -116,6 +152,11 @@ fn when_our_own_notes_cannot_be_written_the_script_does_not_feel_it() {
     std::fs::write(open.folder.path("p"), "no folder any more").unwrap();
     assert!(say(open.at, &save(WRITE, "a b=1")).starts_with(b"HTTP/1.1 204 No Content\r\n"));
     assert_eq!(base.came().len(), 1);
+    // As soon as there is room again, the notes go on. That includes when we began.
+    std::fs::remove_file(open.folder.path("p")).unwrap();
+    say(open.at, &save(WRITE, "c d=2"));
+    assert_eq!(done(&open, 1)[0].copy, true);
+    assert!(is_open(&open.folder.path("p")));
 }
 
 #[test]
@@ -126,7 +167,12 @@ fn whatever_is_no_clear_request_goes_nowhere() {
     assert_eq!(code(b"POST / HTTP/1.1\r\nContent-Length: 1\r\nTransfer-Encoding: chunked\r\n\r\n"), Some("400".into()));
     assert_eq!(code(&save(WRITE, "12345678901")), Some("413".into()));
     assert_eq!(code(b"\x16\x03\x01\0\n"), Some("400".into()));
-    assert!(base.came().is_empty());
+    // A page from elsewhere, in the browser of somebody here. Neither the database nor our own facts get anything of it.
+    for page in ["Origin: http://evil.example", "Host: evil.example"] {
+        let text = String::from_utf8(save(WRITE, "a b=1")).unwrap().replace("Host: 127.0.0.1", page);
+        assert_eq!(code(text.as_bytes()), Some("403".into()));
+    }
+    assert!(base.came().is_empty() && !open.folder.path("p/copies/disks").exists());
     assert_eq!(code(&save(WRITE, "1234567890")), Some("204".into()));
 }
 
@@ -142,11 +188,15 @@ fn a_slow_database_holds_up_only_the_script_that_waits_for_it() {
     let at = open.at;
     let slow = std::thread::spawn(move || say(at, &save(WRITE, "slow")));
     until("the slow one is there", || !base.came().is_empty());
+    // It is noted before anybody answers, so a sudden end cannot hide it.
+    let mut notes = open.notes();
+    assert!(notes.news().is_empty() && notes.in_the_middle().count() == 1);
     let begun = Instant::now();
     say(open.at, &save(WRITE, "a b=1"));
     assert!(begun.elapsed() < Duration::from_secs(2));
     // And whoever is in the middle when we are asked to end may finish.
     open.end();
+    assert_eq!(notes.news().len(), 2);
     assert!(slow.join().unwrap().starts_with(b"HTTP/1.1 204"));
 }
 
@@ -154,13 +204,12 @@ fn a_slow_database_holds_up_only_the_script_that_waits_for_it() {
 fn more_than_fit_at_once_wait_and_all_of_them_arrive() {
     let base = Base::new(|_| OK.to_vec());
     let open = Open::to(&format!("http://{}", base.at), |_| ());
-    // These say nothing at all, and keep their place only until they go.
+    // These say nothing at all, and never go. Nobody keeps a place for them.
     let silent: Vec<_> = (0..MOST_AT_ONCE).map(|_| std::net::TcpStream::connect(open.at).unwrap()).collect();
     let at = open.at;
     let scripts: Vec<_> = (0..40).map(|n| std::thread::spawn(move || say(at, &save(WRITE, &format!("a b={n}"))).starts_with(b"HTTP/1.1 204"))).collect();
-    std::thread::sleep(Duration::from_millis(100));
-    drop(silent);
     assert!(scripts.into_iter().all(|script| script.join().unwrap()));
+    drop(silent);
     let mut came: Vec<_> = base.came().into_iter().map(|r| r.body).collect();
     came.sort();
     came.dedup();

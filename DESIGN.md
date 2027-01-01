@@ -556,13 +556,23 @@ note that it begins ─> send it on ─> was there an answer? ─ yes ─> give 
 Its rules:
 
 1. **Nobody can tell whether we are there.** What the database gets, and what the script hears, is the same byte by byte. Only what
-   belongs to one connection is our own: its length, whether it stays open, and the host.
-2. **We never make up an answer.** No answer from the database means no answer for the script. Only two answers are ours: 400 for a
-   request that could be read in two ways, and 413 for one that is too large. Neither of them goes on to the database.
+   belongs to one connection is our own: its length, whether it stays open, and the host. Whatever is only unusual goes through. Only what
+   could be read in two ways does not.
+2. **We never make up an answer.** No answer from the database means no answer for the script. Only three answers are ours: 400 for a
+   request that could be read in two ways, 413 for one that is too large, and 403 for a page in a browser. None of these requests goes on
+   to the database, and none of them leaves a copy.
+   Why the last one: any page from anywhere can send something to this computer with the browser of somebody here.
 3. **The database first, then the script, then we.** A full disk of ours costs us a fact, and the database nothing.
 4. **We never send anything twice.** Whether a script tries again is its own business.
-5. **The login is in no file, in no record, in no message and in no command line.**
-6. **The door is a program of its own.** When the looks or the screen break, it goes on.
+5. **The login is in no file, in no record, in no message and in no command line.** And the door never adds one. An address of the
+   database with a login in it is refused, because then everybody who comes without a login would get this one.
+6. **The door is a program of its own, and it needs only its own settings.** When the looks or the screen break, or when there is a slip
+   in their settings, it goes on. Without a place for its notes it goes on, too, and the notes begin as soon as there is one.
+7. **Half of something never looks whole.** We can be killed at any moment, and curl goes on with what it has until then. So curl hears the
+   length of the body before the body, and then the database sees that a part is missing. And the last one of its orders is the
+   only one that allows it to speak to anybody, so half of the orders do nothing.
+8. **A place is for a request that somebody waits for.** 64 go through at the same time. Whoever connects has 10 seconds to say what he
+   wants. When a script leaves, we wait for the database for 10 more seconds, and then we leave, too.
 
 Two sources come of it, and they are sources like any other, so all the rules about reasons hold for them. `arrives` has the newest line
 of everybody, each with its own time. When a script stops, its lines get old, and that is the reason. `database takes NAME` has how it went
@@ -572,8 +582,14 @@ Why we use the computer's own `curl`: many databases speak `https`, and a librar
 It costs the start of one small program for each request.
 
 Limits: a script whose address is ours cannot save while the door is closed. Nobody takes what it sends then, and we cannot know that it
-tried: our facts say that it did not come. Whatever is packed (`Content-Encoding: gzip`) goes on as it is, but there are no facts about it.
+tried: our facts say that it did not come. Whoever is logged in on this computer can send lines under the name of a script. The database checks the login, and
+we do not, so lines with a refused login are in our facts as well. Whatever is packed (`Content-Encoding: gzip`) goes on as it is, but there are no facts about it.
 A script that reads the database through the same address works, too, and is not noted.
+
+Small differences that a script could see if it looked for them: an answer comes when all of it is there, and not piece by piece. Lines after
+the body (trailers) are dropped, in both directions. HTTP/1.0 goes on as 1.1. We ourselves say "go on" (100) to a script that asks first.
+A pause of more than 60 seconds in the middle of a request ends the connection. And when the door is killed, its curl can keep the
+connection to the database open for as long as an answer may take (`limit_s`), without taking anything.
 
 ## The live screen
 

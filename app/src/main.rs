@@ -72,7 +72,6 @@ fn command(words: &[&str]) -> Result<ExitCode, String> {
         [command, path, rest @ ..] => (*command, Path::new(path), rest),
         _ => return Err(HELP.into()),
     };
-    let app = settings::read(path)?;
     let rest = match rest {
         [up::HELD] if matches!(command, "pass" | "run" | "show") => {
             up::end_when_let_go(footprint_etl::door::system::listen_for_the_end());
@@ -80,12 +79,18 @@ fn command(words: &[&str]) -> Result<ExitCode, String> {
         }
         rest => rest,
     };
+    // These two go on, whatever is wrong with the rest of the settings.
     match (command, rest) {
-        ("up", []) => up::up(&app, path)?,
+        ("up", []) => return up::up(path).map(|()| ExitCode::SUCCESS),
         ("pass", []) => {
             let stop = footprint_etl::door::system::listen_for_the_end();
-            passing::open(&app, &|| stop.load(std::sync::atomic::Ordering::Relaxed))?;
+            let pass = settings::wanted(path)?.pass.ok_or("there is no \"pass\" in the settings")?;
+            return passing::open(&pass, &|| stop.load(std::sync::atomic::Ordering::Relaxed)).map(|()| ExitCode::SUCCESS);
         }
+        _ => (),
+    }
+    let app = settings::read(path)?;
+    match (command, rest) {
         ("show", []) => show::show(&app)?,
         ("learn", []) => setup::learn(&app)?,
         ("addresses", []) => setup::addresses(&app)?,

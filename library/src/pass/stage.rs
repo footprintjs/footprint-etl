@@ -92,5 +92,5 @@ pub fn say(at: SocketAddr, text: &[u8]) -> Vec<u8> {
 }
 /// What a script says when it wants to save these lines.
 pub fn save(path: &str, lines: &str) -> Vec<u8> {
-    format!("POST {path} HTTP/1.1\r\nHost: x\r\nAuthorization: Token secret-4711\r\nContent-Length: {}\r\n\r\n{lines}", lines.len()).into()
+    format!("POST {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Token secret-4711\r\nContent-Length: {}\r\n\r\n{lines}", lines.len()).into()
 }

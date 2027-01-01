@@ -5,6 +5,7 @@ other through the real program. Then everything is compared, byte by byte: what 
 
 The result goes into ../results/door.txt, with the sums of the code that it is about.
 """
+import hashlib
 import http.client
 import json
 import os
@@ -42,31 +43,47 @@ def free_port():
         return one.getsockname()[1]
 
 
+def sum_of(body):
+    return len(body), hashlib.sha256(body).hexdigest()
+
+
 class Database:
     """It remembers each request by the number in its address. Its answer depends on that number and on the bytes that came."""
 
     def __init__(self):
-        self.came, self.lock, outer = {}, threading.Lock(), self
+        self.came, self.halves, self.lock, outer = {}, 0, threading.Lock(), self  # halves: whose body is not there, or not all of it
 
         class Handler(BaseHTTPRequestHandler):
             protocol_version = "HTTP/1.1"
 
             def do_POST(self):
+                with outer.lock:
+                    outer.halves += 1
                 body = self.body()
+                if body is None:
+                    # It sees that a part is missing, and takes nothing.
+                    self.close_connection = True
+                    return
+                with outer.lock:
+                    outer.halves -= 1
                 number = self.path.rsplit("n=", 1)[-1]
                 with outer.lock:
-                    outer.came.setdefault(number, []).append((self.command, self.path, sorted((k.lower(), v) for k, v in self.headers.items() if k.lower() not in OF_THE_CONNECTION), body))
+                    outer.came.setdefault(number, []).append((self.command, self.path, sorted((k.lower(), v) for k, v in self.headers.items() if k.lower() not in OF_THE_CONNECTION), sum_of(body)))
                 code, text, headers = answer(int(number), body)
                 if code is None:
                     self.close_connection = True
                     return
-                self.send_response(code, f"Word {number}")
+                self.send_response(code, f"Word \xfc {number}")
                 for name, value in headers:
                     self.send_header(name, value)
-                if code != 204:
+                in_pieces = code != 204 and int(number) % 3 == 0
+                if in_pieces:
+                    self.send_header("Transfer-Encoding", "chunked")
+                elif code != 204:
                     self.send_header("Content-Length", str(len(text)))
                 self.end_headers()
-                self.wfile.write(text)
+                # With a line after its end, as the standard allows.
+                self.wfile.write(b"%x\r\n%s\r\n0\r\nX-After: all\r\n\r\n" % (len(text), text) if in_pieces else text)
 
             do_GET = do_POST
 
@@ -78,7 +95,9 @@ class Database:
                         self.rfile.readline()
                     self.rfile.readline()
                     return b"".join(parts)
-                return self.rfile.read(int(self.headers.get("Content-Length") or 0))
+                length = int(self.headers.get("Content-Length") or 0)
+                body = self.rfile.read(length)
+                return body if len(body) == length else None
 
             def date_time_string(self, timestamp=None):
                 return "the same for both"
@@ -205,8 +224,9 @@ def killed(program, folder):
             number += 100
             if answer(number, b"")[0] != 204:
                 continue
-            body = lines(random.Random(number), 300)
-            told[number] = (body, send(door.port, "/from/one", ("POST", f"/api/v2/write?org=o&n={number}", body, {}, False)))
+            # Most are larger than what fits into a pipe, so a part of them is on its way when the door dies.
+            body = lines(random.Random(number), 300) * random.Random(number).choice([1, 50, 200])
+            told[number] = (sum_of(body), send(door.port, "/from/one", ("POST", f"/api/v2/write?org=o&n={number}", body, {}, False)))
 
     scripts = [threading.Thread(target=script, args=(place,)) for place in range(6)]
     [one.start() for one in scripts]
@@ -233,9 +253,11 @@ def killed(program, folder):
     notes = [json.loads(line) for line in (Path(folder) / "pass" / "passes.jsonl").read_text().splitlines() if line.endswith("}")]
     done = {note["done"]["id"] for note in notes if "done" in note}
     begun = {note["begun"]["id"] for note in notes if "begun" in note}
-    say(f"killed 25 times in the middle: {len(told)} sendings, {taken} heard \"taken\" and all of those are in the database, {len(told) - taken} got no answer, {len(begun - done)} are noted as cut off: {len(wrong)} wrong")
+    say(f"killed 25 times in the middle: {len(told)} sendings, {taken} heard \"taken\" and all of those are in the database, {len(told) - taken} got no answer, {len(begun - done)} are noted as cut off, {database.halves} times the database still waited for the rest: {len(wrong)} wrong")
     if taken == 0 or len(told) == taken:
         wrong.append("this try shows nothing: nobody was cut off, or nobody came through")
+    if database.halves == 0:
+        wrong.append("this try shows too little: the door never died in the middle of a request")
     return wrong
 
 

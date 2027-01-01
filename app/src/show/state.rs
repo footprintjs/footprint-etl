@@ -58,7 +58,7 @@ impl<'a> State<'a> {
         let value = json!({
             "now": clocks.wall,
             "pace_s": self.app.settings.pace,
-            "door": pass.map(|pass| json!({"open": open, "listen": pass.listen, "database": pass.database(), "strangers": self.strangers})),
+            "door": pass.map(|pass| json!({"open": open, "listen": pass.listen, "database": pass.database, "strangers": self.strangers})),
             "scripts": self.scripts.iter().map(|(name, rhythm, rounds)| script(name, *rhythm, rounds, middle(name), clocks.wall)).collect::<Vec<_>>(),
             "collector": health.map_or_else(|error| json!({"unreadable": error.kind().to_string()}), |health| json!(health)),
             "sources": self.sources(),
@@ -139,4 +139,28 @@ fn round(round: &Round) -> Value {
 }
 fn pass(done: &Done) -> Value {
     json!({"at": done.begun.at, "lines": done.begun.lines, "bytes": done.begun.bytes, "took": done.took.word(), "means": done.took.says(), "code": done.code, "ms": done.ms, "copy": done.copy})
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use footprint_etl::pass::{Begun, Took};
+
+    #[test]
+    fn how_a_script_is_doing() {
+        let rhythm = Rhythm(10_000);
+        let state = |passes: &[(i64, Took)], now: i64| {
+            let mut rounds = Rounds::new(rhythm, 5);
+            for (at, took) in passes {
+                let begun = Begun { id: at.to_string(), from: None, at: *at, lines: Some(1), bytes: 1 };
+                rounds.add(Done { begun, took: *took, code: None, ms: 0, copy: true });
+            }
+            script("x", rhythm, &rounds, 0, now)["state"].as_str().unwrap().to_owned()
+        };
+        assert_eq!(state(&[], 0), "waiting");
+        assert_eq!(state(&[(0, Took::Yes)], 30_000), "fine");
+        assert_eq!(state(&[(0, Took::Yes)], 30_001), "late");
+        assert_eq!(state(&[(0, Took::Yes), (1, Took::Busy)], 10), "partly");
+        assert_eq!(state(&[(0, Took::Yes), (10_000, Took::Busy)], 10_001), "trouble");
+    }
 }

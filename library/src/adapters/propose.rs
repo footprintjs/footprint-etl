@@ -120,6 +120,7 @@ mod tests {
     #[test]
     fn a_field_that_was_once_no_number_is_a_text() {
         assert_eq!(of("d,n=a v=1,w=1\nd,n=a v=\"none\",w=1.5000"), [one("d", "n", "w:1", "v", 1)]);
+        assert_eq!(of("d,n=a v=\"none\",w=1\nd,n=a v=1,w=1"), [one("d", "n", "w:0", "v", 1)]);
         assert_eq!(of("d,n=a v=1.23456789,w=1e-9"), [one("d", "n", "v:3,w:0", "", 1)]);
         assert_eq!(of("all v=1\nb,n=a v=2"), [one("all", "", "v:0", "", 0), one("b", "n", "v:0", "", 1)]);
         assert_eq!(of(""), []);

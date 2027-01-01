@@ -79,10 +79,14 @@ impl Running {
     /// Something that it started may do so for ever, although the program itself has ended long ago. Then all whole lines that came
     /// until `end` are what it said. There is no thread that waits for it, so none can be left behind.
     pub fn hear(&mut self, end: Instant, most: usize) -> Result<Heard, Cut> {
+        self.hear_until(&mut || end, most)
+    }
+    /// The same, when the end can come nearer meanwhile. It is asked for at least once a second.
+    pub fn hear_until(&mut self, end: &mut dyn FnMut() -> Instant, most: usize) -> Result<Heard, Cut> {
         let Some(mut out): Option<ChildStdout> = self.child.stdout.take() else { return Ok(Heard::default()) };
         let (mut text, mut part) = (vec![], vec![0; 64 * 1024]);
         loop {
-            let rest = end.saturating_duration_since(Instant::now());
+            let rest = end().saturating_duration_since(Instant::now());
             if rest.is_zero() {
                 if system::child(self.child.id()) == OneChild::Runs {
                     return Err(Cut::TooLate);
@@ -92,7 +96,7 @@ impl Running {
                 text.truncate(whole);
                 return Ok(Heard { text, is_cut });
             }
-            if !system::has_something(&out, rest) {
+            if !system::has_something(&out, rest.min(Duration::from_secs(1))) {
                 continue;
             }
             match out.read(&mut part) {

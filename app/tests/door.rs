@@ -71,7 +71,7 @@ fn say(at: SocketAddr, text: &str) -> Option<String> {
     (!heard.is_empty()).then_some(heard)
 }
 fn save(at: SocketAddr, lines: &str) -> Option<String> {
-    say(at, &format!("POST /from/disks/api/v2/write?org=o HTTP/1.1\r\nHost: x\r\nAuthorization: Token geheim-4711\r\nContent-Length: {}\r\n\r\n{lines}", lines.len()))
+    say(at, &format!("POST /from/disks/api/v2/write?org=o HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Token geheim-4711\r\nContent-Length: {}\r\n\r\n{lines}", lines.len()))
 }
 fn get(at: SocketAddr, path: &str) -> Option<String> {
     say(at, &format!("GET {path} HTTP/1.1\r\nHost: {at}\r\n\r\n")).and_then(|text| text.split_once("\r\n\r\n").map(|(_, body)| body.to_owned()))
@@ -202,24 +202,42 @@ fn the_screen_is_only_to_look_at_and_only_for_this_computer() {
     assert!(get(screen, "/now").is_some());
 }
 
+/// Whatever else is wrong, the scripts come through to their database.
+#[test]
+fn a_slip_in_the_rest_of_the_settings_does_not_close_the_door() {
+    let (base, came) = database();
+    let (folder, door, _) = ready(base);
+    folder.settings(|s| {
+        s["more_sources"] = json!("sources.json");
+        s["pace_s"] = json!("a slip");
+    });
+    std::fs::write(folder.0.join("sources.json"), "[{]").unwrap();
+    // Nobody can make a folder for the notes where a file is.
+    std::fs::write(folder.0.join("pass"), "in the way").unwrap();
+    let _up = folder.up();
+    until("a line comes through", || save(door, "disk,host=n1 free=1").is_some_and(|said| said.starts_with("HTTP/1.1 204")));
+    assert!(!came.lock().unwrap().is_empty());
+}
+
 #[test]
 fn setting_up_changes_nothing_that_is_there_and_shows_no_login() {
     let folder = Folder::new();
     let setup = |words: &[&str]| folder.says(&[&["setup", "etl"], words].concat());
-    for wrong in [&["http://db", "disks"][..], &["http://db"], &["db:8086", "disks=5"], &["http://db", "a/b=5"], &["http://db", "a=0"]] {
-        assert!(!setup(wrong).0, "{wrong:?}");
+    for wrong in [&["http://db", "disks"][..], &["http://db"], &["db:8086", "disks=5"], &["http://db", "a/b=5"], &["http://db", "a=0"], &["https://me:geheim@db.example:8086", "disks=5"], &["http://127.0.0.1:8087", "disks=5"]] {
+        let (well, said) = setup(wrong);
+        assert!(!well && !said.contains("geheim"), "{wrong:?}: {said}");
         assert!(!folder.0.join("etl/settings.json").exists(), "{wrong:?}");
     }
-    let (well, said) = setup(&["https://me:geheim@db.example:8086", "disks=300", "clients=60"]);
-    assert!(well && !said.contains("geheim"), "{said}");
-    assert!(said.contains("disks: http://127.0.0.1:8087/from/disks\n") && said.contains("old address there again: https://db.example:8086 (with the login"), "{said}");
+    let (well, said) = setup(&["https://db.example:8086", "disks=300", "clients=60"]);
+    assert!(well, "{said}");
+    assert!(said.contains("disks: http://127.0.0.1:8087/from/disks\n") && said.contains("old address there again: https://db.example:8086"), "{said}");
     let path = folder.0.join("etl/settings.json");
     assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
     let before = std::fs::read(&path).unwrap();
     assert!(!setup(&["http://other", "disks=5"]).0);
     assert_eq!(std::fs::read(&path).unwrap(), before);
     let (well, text) = folder.says(&["service", "etl/settings.json"]);
-    assert!(well && text.contains("etl/settings.json") && !text.contains("geheim"));
+    assert!(well && text.contains("etl/settings.json"));
     assert!(folder.says(&["learn", "etl/settings.json"]).1.contains("nothing has come so far"));
 }
 

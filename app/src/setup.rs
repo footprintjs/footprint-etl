@@ -35,7 +35,7 @@ pub fn setup(folder: &Path, database: &str, scripts: &[&str]) -> Result<(), Stri
     let path = folder.join("settings.json");
     let about = |error: std::io::Error| format!("{}: {}", path.display(), error.kind());
     std::fs::create_dir_all(folder).map_err(about)?;
-    // The address can hold a login, so nobody else may read it. And what is there already stays as it is.
+    // What is there already stays as it is.
     let mut file = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&path).map_err(|error| match error.kind() {
         ErrorKind::AlreadyExists => format!("{} is there already, and it stays as it is", path.display()),
         _ => about(error),
@@ -53,8 +53,8 @@ pub fn addresses(app: &App) -> Result<(), String> {
     let pass = app.pass.as_ref().ok_or("there is no \"pass\" in the settings")?;
     answer("In the settings of each script only the address of the database changes:")?;
     pass.scripts.iter().try_for_each(|(name, _)| answer(format_args!("  {name}: {}", pass.address(name))))?;
-    let login = if pass.has_a_login() { " (with the login that stood in it)" } else { "" };
-    answer(format_args!("To go back, write the old address there again: {}{login}", pass.database()))
+    answer(format_args!("A login that stands in the address stays there: http://name:word@{}/from/...", pass.listen))?;
+    answer(format_args!("To go back, write the old address there again: {}", pass.database))
 }
 
 /// Make sources out of the lines that came so far, so nobody has to write them. What is there already stays as it is.

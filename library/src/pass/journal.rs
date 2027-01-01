@@ -1,16 +1,16 @@
 //! What came through: one line for each time a script wanted to save something, and a copy of its lines for our own facts.
 //!
 //! All of this comes second. When the disk is full or the folder is gone, the database still gets everything, and only our own
-//! notes have a hole.
+//! notes have a hole. As soon as the folder can be used again, they go on.
 use super::took::Took;
 use crate::door::system;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fs::{self, File, OpenOptions};
-use std::io::{Read, Seek, SeekFrom, Write};
+use std::io::{ErrorKind, Read, Seek, SeekFrom, Write};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 /// What is known before it is sent on.
@@ -51,12 +51,21 @@ pub struct Journal {
     folder: PathBuf,
     /// So long a copy stays, in thousandths of a second.
     keep: i64,
-    file: Mutex<()>,
-    lock: File,
+    /// Only one of us at a time writes into the notes.
+    ours: Mutex<Ours>,
+}
+#[derive(Default)]
+struct Ours {
+    /// As long as we have it, the folder is ours.
+    lock: Option<File>,
+    /// When we began, as long as it is not noted.
+    start: Option<i64>,
 }
 impl Drop for Journal {
     fn drop(&mut self) {
-        system::unlock(&self.lock);
+        if let Some(lock) = &self.ours().lock {
+            system::unlock(lock);
+        }
     }
 }
 const NOTES: &str = "passes.jsonl";
@@ -69,32 +78,60 @@ const MOST_COPIES: usize = 500;
 const MOST_BYTES: u64 = 256 * 1024 * 1024;
 
 impl Journal {
-    /// Only one at a time may write into this folder.
+    /// Only one program at a time may write into this folder. That it cannot be used right now is no reason to stop.
     pub fn open(folder: &Path, keep: i64) -> Result<Self, String> {
-        let say = |error: std::io::Error| format!("the folder {} cannot be used: {}", folder.display(), error.kind());
-        fs::create_dir_all(folder.join("copies")).map_err(say)?;
-        let lock = private().create(true).truncate(false).write(true).open(folder.join("lock")).map_err(say)?;
+        let all = Self { folder: folder.into(), keep, ours: Mutex::default() };
         // Somebody who only wants to know whether we are there has it for a moment.
         let end = Instant::now() + Duration::from_secs(1);
-        while !system::lock(&lock) && Instant::now() < end {
-            std::thread::sleep(Duration::from_millis(10));
+        loop {
+            let held = all.hold(&mut all.ours());
+            match held {
+                Err(error) if error.kind() == ErrorKind::WouldBlock && Instant::now() < end => std::thread::sleep(Duration::from_millis(10)),
+                Err(error) if error.kind() == ErrorKind::WouldBlock => return Err(format!("another program passes on already, and uses the folder {}", folder.display())),
+                _ => return Ok(all),
+            }
         }
+    }
+    fn ours(&self) -> MutexGuard<'_, Ours> {
+        self.ours.lock().unwrap_or_else(|e| e.into_inner())
+    }
+    /// Somebody can have removed the folder, or moved it. Then a new one is ours.
+    fn hold(&self, ours: &mut Ours) -> std::io::Result<()> {
+        let path = self.folder.join("lock");
+        if ours.lock.as_ref().is_some_and(|lock| system::is_at(lock, &path)) {
+            return Ok(());
+        }
+        fs::create_dir_all(self.folder.join("copies"))?;
+        let lock = private().create(true).truncate(false).write(true).open(path)?;
         if !system::lock(&lock) {
-            return Err(format!("another program passes on already, and uses the folder {}", folder.display()));
+            return Err(ErrorKind::WouldBlock.into());
         }
-        Ok(Self { folder: folder.into(), keep, file: Mutex::new(()), lock })
+        ours.lock = Some(lock);
+        Ok(())
+    }
+    /// From now on. Whatever is noted as begun and not as done was cut off before this.
+    pub fn begin(&self, at: i64) {
+        let mut ours = self.ours();
+        ours.start = Some(at);
+        let _ = self.write(&mut ours, None);
+    }
+    pub fn note(&self, entry: &Entry) -> std::io::Result<()> {
+        self.write(&mut self.ours(), Some(entry))
     }
 
-    pub fn note(&self, entry: &Entry) -> std::io::Result<()> {
-        let _one = self.file.lock().unwrap_or_else(|e| e.into_inner());
+    fn write(&self, ours: &mut Ours, entry: Option<&Entry>) -> std::io::Result<()> {
+        self.hold(ours)?;
         let path = self.folder.join(NOTES);
         let mut file = private().read(true).append(true).create(true).open(&path)?;
         if file.metadata()?.size() >= MOST_NOTES {
             fs::rename(&path, self.folder.join(OLDER))?;
             file = private().read(true).append(true).create(true).open(&path)?;
         }
-        let mut line = serde_json::to_vec(entry)?;
-        line.push(b'\n');
+        let mut line = vec![];
+        for entry in ours.start.map(Entry::Start).iter().chain(entry) {
+            line.extend(serde_json::to_vec(entry)?);
+            line.push(b'\n');
+        }
         // The disk was full in the middle of a line? Then this one begins on a new line.
         if file.seek(SeekFrom::End(0))? > 0 {
             let mut last = [0];
@@ -104,11 +141,14 @@ impl Journal {
                 line.insert(0, b'\n');
             }
         }
-        file.write_all(&line)
+        file.write_all(&line)?;
+        ours.start = None;
+        Ok(())
     }
 
     /// Whoever reads it finds all of it or nothing.
     pub fn copy(&self, from: &str, id: &str, body: &[u8], now: i64) -> std::io::Result<()> {
+        self.hold(&mut self.ours())?;
         let folder = copies_of(&self.folder, from);
         fs::create_dir_all(&folder)?;
         let half = folder.join("half");
@@ -269,6 +309,22 @@ mod tests {
     }
 
     #[test]
+    fn without_a_folder_it_waits_for_one() {
+        let folder = Scratch::new("journal-later");
+        let at = folder.path("p");
+        fs::write(&at, "in the way").unwrap();
+        let journal = Journal::open(&at, 1000).unwrap();
+        journal.begin(5);
+        assert!(journal.note(&Entry::Done(done(6))).is_err() && journal.copy("disks", "6-1", b"a b=1", 6).is_err());
+        fs::remove_file(&at).unwrap();
+        journal.note(&Entry::Done(done(7))).unwrap();
+        journal.copy("disks", "7-1", b"a b=1", 7).unwrap();
+        let text = fs::read_to_string(at.join(NOTES)).unwrap();
+        assert!(text.starts_with("{\"start\":5}\n") && text.matches("start").count() == 1, "{text}");
+        assert!(is_open(&at) && Notes::of(&at).news() == [done(7)]);
+    }
+
+    #[test]
     fn a_line_that_was_cut_off_spoils_no_other_one() {
         let folder = Scratch::new("journal-cut");
         let journal = Journal::open(&folder.path(""), 1000).unwrap();
@@ -278,6 +334,14 @@ mod tests {
         assert_eq!(notes.news(), [done(1)]);
         journal.note(&Entry::Done(done(2))).unwrap();
         assert_eq!(notes.news(), [done(2)]);
+        // Somebody looks while a line is being written.
+        let line = serde_json::to_string(&Entry::Done(done(3))).unwrap() + "\n";
+        let (one, two) = line.split_at(20);
+        let write = |text: &str| OpenOptions::new().append(true).open(folder.path(NOTES)).unwrap().write_all(text.as_bytes()).unwrap();
+        write(one);
+        assert_eq!(notes.news(), []);
+        write(two);
+        assert_eq!(notes.news(), [done(3)]);
     }
 
     #[test]

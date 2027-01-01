@@ -1,7 +1,7 @@
 //! The settings of the door between somebody's own scripts and their database.
 use super::OneProgram;
 use footprint_etl::adapters::Program;
-use footprint_etl::pass::{Onward, Rhythm, is_script};
+use footprint_etl::pass::{Onward, Rhythm, is_script, is_this_computer};
 use serde::Deserialize;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -11,7 +11,7 @@ use std::time::Duration;
 pub struct OnePass {
     /// Where the scripts find us: `127.0.0.1:8087`.
     listen: String,
-    /// Where the database is, as it stood in the settings of the scripts until now.
+    /// Where the database is, as it stood in the settings of the scripts until now. Without a login: each script says its own.
     database: String,
     /// Whom to believe that it is the right database, when this computer does not know it.
     certificate: Option<PathBuf>,
@@ -50,10 +50,9 @@ fn sixty_four() -> usize {
     64
 }
 
-/// It has no `Debug` on purpose: the address can hold a login.
 pub struct Passing {
     pub listen: String,
-    database: String,
+    pub database: String,
     certificate: Option<PathBuf>,
     pub folder: PathBuf,
     pub scripts: Vec<(String, Rhythm)>,
@@ -92,6 +91,9 @@ impl OnePass {
             curl,
         };
         passing.onward().map_err(|why| say(&why))?;
+        if passing.is_its_own_database() {
+            return Err(say("the database has our own address. It needs the one that stood in the scripts until now"));
+        }
         Ok(passing)
     }
 }
@@ -106,15 +108,11 @@ impl Passing {
     pub fn address(&self, script: &str) -> String {
         format!("http://{}/from/{script}", self.listen)
     }
-    pub fn has_a_login(&self) -> bool {
-        self.database.split('/').nth(2).is_some_and(|host| host.contains('@'))
-    }
-    /// Without the login that can stand in it.
-    pub fn database(&self) -> String {
-        let (before, after) = self.database.split_once("://").unwrap_or(("", &self.database));
-        let (host, path) = after.split_once('/').unwrap_or((after, ""));
-        let host = host.rsplit_once('@').map_or(host, |(_, host)| host);
-        format!("{before}://{host}{}{path}", if path.is_empty() { "" } else { "/" })
+    /// Then each request would come back to us again and again.
+    fn is_its_own_database(&self) -> bool {
+        let host = self.database.split('/').nth(2).unwrap_or_default();
+        let port = |address: &str| address.rsplit_once(':').map(|(_, port)| port.to_owned());
+        is_this_computer(host.as_bytes()) && port(host).is_some_and(|port_of_it| port(&self.listen) == Some(port_of_it))
     }
 }
 
@@ -124,15 +122,15 @@ mod tests {
     use serde_json::{Value, json};
 
     fn with(change: impl FnOnce(&mut Value)) -> Result<Passing, String> {
-        let mut pass = json!({"listen": "127.0.0.1:1", "database": "https://me:secret@db.example:8086/influx", "scripts": [{"name": "disks", "every_s": 300}]});
+        let mut pass = json!({"listen": "127.0.0.1:1", "database": "https://db.example:8086/influx", "scripts": [{"name": "disks", "every_s": 300}]});
         change(&mut pass);
         serde_json::from_value::<OnePass>(pass).map_err(|e| e.to_string())?.ready(Path::new("/f"))
     }
 
     #[test]
-    fn the_address_for_a_script_and_the_one_of_the_database_without_its_login() {
+    fn the_address_for_a_script_and_the_one_of_the_database() {
         let Ok(pass) = with(|_| ()) else { panic!("refused") };
-        assert_eq!((pass.address("disks"), pass.database()), ("http://127.0.0.1:1/from/disks".into(), "https://db.example:8086/influx".into()));
+        assert_eq!((pass.address("disks"), pass.database.clone()), ("http://127.0.0.1:1/from/disks".into(), "https://db.example:8086/influx".into()));
         assert_eq!((pass.folder.as_path(), pass.rhythm("disks"), pass.rhythm("x")), (Path::new("/f/pass"), Some(Rhythm(300_000)), None));
     }
 
@@ -140,7 +138,7 @@ mod tests {
     fn whatever_cannot_work_is_refused_and_no_message_shows_the_login() {
         let why = |name: &str, value: Value| with(|pass| pass[name] = value).err().unwrap_or_default();
         for (name, value) in [
-            ("database", json!("me:secret@db")), ("limit_s", json!(0)), ("keep_s", json!(0)), ("most_mb", json!(0)),
+            ("database", json!("me:secret@db")), ("database", json!("https://me:secret@db.example:8086/influx")), ("database", json!("http://localhost:1/x")), ("limit_s", json!(0)), ("keep_s", json!(0)), ("most_mb", json!(0)),
             ("scripts", json!([{"name": "a/b", "every_s": 1}])), ("scripts", json!([{"name": "a", "every_s": 0}])),
             ("scripts", json!([{"name": "a", "every_s": 1}, {"name": "a", "every_s": 1}])), ("curl", json!({"command": []})),
         ] {

@@ -1,7 +1,7 @@
 //! Everything at once: the door, the looks and the screen. Each is a program of its own, so when one of them breaks, the others go
 //! on, and it is started again.
 use crate::screen::begin_the_loop;
-use crate::settings::App;
+use crate::settings;
 use std::io::Read;
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
@@ -23,12 +23,16 @@ struct One {
     next: Instant,
 }
 
-pub fn up(app: &App, settings: &Path) -> Result<(), String> {
+pub fn up(settings: &Path) -> Result<(), String> {
+    let wanted = settings::wanted(settings)?;
     let own = std::env::current_exe().map_err(|e| format!("our own program is not found: {}", e.kind()))?;
     let stop = footprint_etl::door::system::listen_for_the_end();
     let lines = begin_the_loop();
+    if let Err(why) = settings::read(settings) {
+        lines.say(format_args!("{why}\nUntil this is repaired there are no facts and no page. The door does not need it."));
+    }
     // The door first. All the rest can wait.
-    let names = [("pass", app.pass.is_some()), ("run", true), ("show", app.show.is_some())];
+    let names = [("pass", wanted.pass.is_some()), ("run", true), ("show", wanted.show)];
     let now = Instant::now();
     let mut all: Vec<One> = names.into_iter().filter(|(_, is_wanted)| *is_wanted).map(|(name, _)| One { name, child: None, begun: now, pause: Duration::ZERO, next: now }).collect();
     while !stop.load(Ordering::Relaxed) {

@@ -13,7 +13,8 @@ use footprint_etl::shape::{self, Keep, Shape, Things};
 use footprint_etl::tell::{Message, Patience, Tell};
 use footprint_etl::time::RealTime;
 use footprint_etl::transform::{Column, Compute, Factor, Formula, Step, Transforms};
-use pass::{OnePass, Passing};
+use pass::OnePass;
+pub use pass::Passing;
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -219,10 +220,25 @@ pub struct App {
     tell: Arc<dyn Tell>,
 }
 
+/// What `up` needs to know: who is wanted. And the door needs only its own part, so a slip anywhere else does not close it.
+pub struct Wanted {
+    pub pass: Option<Passing>,
+    pub show: bool,
+}
+pub fn wanted(path: &Path) -> Result<Wanted, String> {
+    let all: serde_json::Value = understand(&text_of(path)?, path)?;
+    let pass = all.get("pass").filter(|pass| !pass.is_null()).map(|pass| OnePass::deserialize(pass).map_err(|e| format!("in \"pass\": {e}")));
+    Ok(Wanted { pass: pass.transpose()?.map(|pass| pass.ready(&folder_of(path)?)).transpose()?, show: all.get("show").is_some_and(|show| !show.is_null()) })
+}
+fn text_of(path: &Path) -> Result<Vec<u8>, String> {
+    std::fs::read(path).map_err(|e| format!("the settings {} cannot be read: {}", path.display(), e.kind()))
+}
+fn folder_of(path: &Path) -> Result<PathBuf, String> {
+    Ok(std::path::absolute(path).map_err(|e| e.kind().to_string())?.parent().unwrap_or(Path::new("/")).to_owned())
+}
 pub fn read(path: &Path) -> Result<App, String> {
-    let text = std::fs::read(path).map_err(|e| format!("the settings {} cannot be read: {}", path.display(), e.kind()))?;
-    let file: File = understand(&text, path)?;
-    let folder = std::path::absolute(path).map_err(|e| e.kind().to_string())?.parent().unwrap_or(Path::new("/")).to_owned();
+    let file: File = understand(&text_of(path)?, path)?;
+    let folder = folder_of(path)?;
     let (mut shapes, mut asking, mut sources, mut transforms) = (vec![], vec![], Vec::<Arc<dyn Source>>::new(), vec![]);
     let pass = file.pass.map(|pass| pass.ready(&folder)).transpose()?;
     let more_sources = file.more_sources.map(|path| folder.join(path));

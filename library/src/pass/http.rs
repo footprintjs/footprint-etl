@@ -21,7 +21,7 @@ pub struct Request {
 pub struct Reply {
     pub code: u16,
     /// The words after the number. Only people read them.
-    pub words: String,
+    pub words: Vec<u8>,
     pub headers: Vec<(String, Vec<u8>)>,
     pub body: Vec<u8>,
 }
@@ -54,6 +54,21 @@ pub fn header<'a>(headers: &'a [(String, Vec<u8>)], name: &str) -> Option<&'a [u
 pub fn is_of_the_connection(name: &str) -> bool {
     const OWN: [&str; 10] = ["connection", "keep-alive", "proxy-connection", "proxy-authenticate", "proxy-authorization", "te", "trailer", "transfer-encoding", "upgrade", "content-length"];
     OWN.iter().any(|own| name.eq_ignore_ascii_case(own))
+}
+/// Does a page in somebody's browser ask? Any page from anywhere can send something to this computer. Then the browser says so, or it
+/// calls us by the name of that page. No collecting script does either of these.
+pub fn is_from_a_page(headers: &[(String, Vec<u8>)]) -> bool {
+    let is_told = header(headers, "origin").is_some() || header(headers, "sec-fetch-site").is_some();
+    is_told || header(headers, "host").is_some_and(|host| !is_this_computer(host))
+}
+/// `127.0.0.1:8087`, `localhost` and the like.
+pub fn is_this_computer(host: &[u8]) -> bool {
+    let Ok(host) = std::str::from_utf8(host) else { return false };
+    let name = match host.strip_prefix('[') {
+        Some(rest) => rest.split(']').next().unwrap_or_default(),
+        None => host.split(':').next().unwrap_or_default(),
+    };
+    name.eq_ignore_ascii_case("localhost") || name.parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback())
 }
 /// A name that the standard allows. Nothing in it can mean anything else to a program that reads it.
 fn is_name(name: &str) -> bool {
@@ -99,44 +114,58 @@ fn whole(text: &[u8], base: u32) -> Option<usize> {
     is_plain.then(|| usize::from_str_radix(text, base).unwrap_or(usize::MAX))
 }
 
+/// How long the body is, as far as the head says it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Length {
+    Is(usize),
+    /// Each piece says it for itself.
+    InPieces,
+}
 /// The next request. `hello` goes out when the other side asks whether it may send its body.
-pub fn read(from: &mut impl BufRead, most: usize, mut hello: impl Write) -> Result<Request, Bad> {
+pub fn read(from: &mut impl BufRead, most: usize, hello: impl Write) -> Result<Request, Bad> {
+    let (mut request, length) = head(from)?;
+    request.body = body(from, &request, length, most, hello)?;
+    Ok(request)
+}
+/// A request without its body.
+pub fn head(from: &mut impl BufRead) -> Result<(Request, Length), Bad> {
     let mut left = MOST_HEAD;
     let first = line(from, &mut left)?;
     let first = std::str::from_utf8(&first).map_err(|_| Bad::NotUnderstood)?;
     let [method, target, version] = first.split(' ').collect::<Vec<_>>()[..] else { return Err(Bad::NotUnderstood) };
-    let is_target = target.starts_with('/') && target.bytes().all(|b| b.is_ascii_graphic());
+    // What comes after a # is never sent, so some would read it as the end.
+    let is_target = target.starts_with('/') && !target.bytes().any(|b| b.is_ascii_control() || b == b'#');
     if !is_name(method) || !is_target || !matches!(version, "HTTP/1.1" | "HTTP/1.0") {
         return Err(Bad::NotUnderstood);
     }
     let headers = headers(from, &mut left)?;
     let all = |name: &str| headers.iter().filter(|(n, _)| n.eq_ignore_ascii_case(name)).map(|(_, v)| v.as_slice()).collect::<Vec<_>>();
     let (lengths, pieces) = (all("content-length"), all("transfer-encoding"));
-    let waits = header(&headers, "expect").is_some_and(|v| v.eq_ignore_ascii_case(b"100-continue"));
-    let mut go_on = || if waits { hello.write_all(b"HTTP/1.1 100 Continue\r\n\r\n").and_then(|()| hello.flush()) } else { Ok(()) };
-    let body = match (lengths[..].split_first(), &pieces[..]) {
-        (None, []) => vec![],
-        (Some((length, others)), []) if others.iter().all(|other| other == length) => {
-            let length = whole(length, 10).ok_or(Bad::NotUnderstood)?;
-            if length > most {
-                return Err(Bad::TooLong);
-            }
-            go_on()?;
-            let mut body = Vec::with_capacity(length);
-            from.take(length as u64).read_to_end(&mut body)?;
-            if body.len() < length {
-                return Err(Bad::Gone);
-            }
-            body
-        }
-        (None, [one]) if one.eq_ignore_ascii_case(b"chunked") => {
-            go_on()?;
-            in_pieces(from, most)?
-        }
+    let length = match (lengths[..].split_first(), &pieces[..]) {
+        (None, []) => Length::Is(0),
+        (Some((length, others)), []) if others.iter().all(|other| other == length) => Length::Is(whole(length, 10).ok_or(Bad::NotUnderstood)?),
+        (None, [one]) if one.eq_ignore_ascii_case(b"chunked") => Length::InPieces,
         // Two lengths, or a length and pieces: nobody knows where it ends.
         _ => return Err(Bad::NotUnderstood),
     };
-    Ok(Request { method: method.into(), target: target.into(), headers, body })
+    Ok((Request { method: method.into(), target: target.into(), headers, body: vec![] }, length))
+}
+/// The body that comes after this head.
+pub fn body(from: &mut impl BufRead, head: &Request, length: Length, most: usize, mut hello: impl Write) -> Result<Vec<u8>, Bad> {
+    if matches!(length, Length::Is(length) if length > most) {
+        return Err(Bad::TooLong);
+    }
+    let waits = header(&head.headers, "expect").is_some_and(|v| v.eq_ignore_ascii_case(b"100-continue"));
+    if waits && length != Length::Is(0) {
+        hello.write_all(b"HTTP/1.1 100 Continue\r\n\r\n").and_then(|()| hello.flush())?;
+    }
+    let Length::Is(length) = length else { return in_pieces(from, most) };
+    let mut body = Vec::with_capacity(length);
+    from.take(length as u64).read_to_end(&mut body)?;
+    if body.len() < length {
+        return Err(Bad::Gone);
+    }
+    Ok(body)
 }
 fn in_pieces(from: &mut impl BufRead, most: usize) -> Result<Vec<u8>, Bad> {
     let mut body = vec![];
@@ -151,11 +180,8 @@ fn in_pieces(from: &mut impl BufRead, most: usize) -> Result<Vec<u8>, Bad> {
         if size > most - body.len() {
             return Err(Bad::TooLong);
         }
-        let before = body.len();
+        // When less than that comes, the line after it is missing, too.
         from.take(size as u64).read_to_end(&mut body)?;
-        if body.len() - before < size {
-            return Err(Bad::Gone);
-        }
         if !line(from, &mut MOST_HEAD.clone())?.is_empty() {
             return Err(Bad::NotUnderstood);
         }
@@ -168,14 +194,16 @@ impl Reply {
     }
     /// `has_body`: nobody waits for one after a HEAD.
     pub fn write(&self, mut to: impl Write, has_body: bool) -> Done<()> {
-        let mut head = format!("HTTP/1.1 {} {}\r\n", self.code, self.words).into_bytes();
+        let mut head = [format!("HTTP/1.1 {} ", self.code).as_bytes(), &self.words, b"\r\n"].concat();
         for (name, value) in self.headers.iter().filter(|(name, _)| !is_of_the_connection(name)) {
             head.extend([name.as_bytes(), b": ", value, b"\r\n"].concat());
         }
         // These two never have a body, and then a length is not allowed.
         if !matches!(self.code, 204 | 304) {
-            let length = header(&self.headers, "content-length").filter(|_| !has_body).map_or(self.body.len().to_string().into_bytes(), <[u8]>::to_vec);
-            head.extend([b"Content-Length: ".as_slice(), &length, b"\r\n"].concat());
+            let length = if has_body { Some(self.body.len().to_string().into_bytes()) } else { header(&self.headers, "content-length").map(<[u8]>::to_vec) };
+            if let Some(length) = length {
+                head.extend([b"Content-Length: ".as_slice(), &length, b"\r\n"].concat());
+            }
         }
         head.extend(b"Connection: close\r\n\r\n");
         to.write_all(&head)?;
@@ -190,6 +218,7 @@ fn words_for(code: u16) -> &'static str {
     match code {
         200 => "OK",
         400 => "Bad Request",
+        403 => "Forbidden",
         404 => "Not Found",
         405 => "Method Not Allowed",
         413 => "Payload Too Large",
@@ -218,6 +247,17 @@ mod tests {
     }
 
     #[test]
+    fn a_page_in_a_browser_is_told_from_a_script() {
+        let is_page = |lines: &str| is_from_a_page(&reads(format!("POST / HTTP/1.1\r\n{lines}\r\n").as_bytes()).ok().unwrap().headers);
+        for script in ["", "Host: 127.0.0.1:8087\r\n", "host: LocalHost\r\n", "Host: 127.9.9.9\r\n", "Host: [::1]:8087\r\n"] {
+            assert!(!is_page(script), "{script}");
+        }
+        for page in ["Host: evil.example:8087\r\n", "Host: 127.0.0.1.evil.example\r\n", "Host: localhost.evil.example\r\n", "Host:\r\n", "Host: [::1\r\nOrigin: null\r\n", "Host: localhost\r\nOrigin: http://evil.example\r\n", "Host: localhost\r\nSec-Fetch-Site: cross-site\r\n"] {
+            assert!(is_page(page), "{page}");
+        }
+    }
+
+    #[test]
     fn a_body_can_come_in_pieces() {
         let pieces = |text: &str| body(&format!("POST / HTTP/1.1\r\nTransfer-Encoding: Chunked\r\n\r\n{text}"));
         assert_eq!(pieces("3\r\nabc\r\nA;x=1\r\n0123456789\r\n0\r\nT: 1\r\n\r\n"), Ok(b"abc0123456789".to_vec()));
@@ -240,9 +280,11 @@ mod tests {
             assert_eq!(body(&format!("POST / HTTP/1.1\r\n{head}\r\n\r\nabcd")), Err(Bad::NotUnderstood), "{head}");
         }
         assert_eq!(body("POST / HTTP/1.1\r\nContent-Length: 3\r\nContent-Length: 3\r\n\r\nabcd"), Ok(b"abc".to_vec()));
-        for first in ["POST /", "POST  / HTTP/1.1", "POST http://x/ HTTP/1.1", "POST /a\tb HTTP/1.1", "PRI * HTTP/2.0", "P@ST / HTTP/1.1", "POST /\u{e4} HTTP/1.1"] {
+        for first in ["POST /", "POST  / HTTP/1.1", "POST http://x/ HTTP/1.1", "POST /a\tb HTTP/1.1", "PRI * HTTP/2.0", "P@ST / HTTP/1.1", "POST /a#b HTTP/1.1"] {
             assert_eq!(body(&format!("{first}\r\n\r\n")), Err(Bad::NotUnderstood), "{first}");
         }
+        // Unusual is not unclear.
+        assert_eq!(body("GET /\u{e4}?a=\u{fc} HTTP/1.1\r\n\r\n"), Ok(vec![]));
     }
 
     #[test]
@@ -273,7 +315,7 @@ mod tests {
     fn an_answer_says_how_long_it_is() {
         let said = |code, has_body| {
             let headers = [("X-One", "a"), ("Transfer-Encoding", "chunked"), ("Connection", "keep-alive"), ("Content-Length", "77")];
-            let reply = Reply { code, words: "So It Is".into(), headers: headers.map(|(n, v)| (n.into(), v.into())).to_vec(), body: b"abc".to_vec() };
+            let reply = Reply { code, words: b"So It Is".to_vec(), headers: headers.map(|(n, v)| (n.into(), v.into())).to_vec(), body: b"abc".to_vec() };
             let mut text = vec![];
             reply.write(&mut text, has_body).unwrap();
             String::from_utf8(text).unwrap()

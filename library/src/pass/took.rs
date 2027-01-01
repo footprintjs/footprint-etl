@@ -50,5 +50,7 @@ mod tests {
         let took = [200, 204, 299, 300, 302, 400, 401, 403, 404, 413, 422, 429, 500, 503].map(|code| Took::from_code(code).word());
         assert_eq!(took, ["yes", "yes", "yes", "error", "error", "not_understood", "not_allowed", "not_allowed", "not_understood", "not_understood", "not_understood", "busy", "error", "busy"]);
         assert!(Took::ALL.iter().all(|took| took.kind().is_none() == (*took == Took::Yes)));
+        // In these two nobody knows whether it was taken.
+        assert_eq!([Took::NoAnswer, Took::CutOff].map(Took::kind), [Some(crate::reasons::Kind::SaidNoAnswer); 2]);
     }
 }

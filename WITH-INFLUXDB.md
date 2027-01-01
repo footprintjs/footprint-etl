@@ -57,8 +57,8 @@ Begin with **one script that matters little**, and if you can, with a test bucke
    ```
 
 3. Write the new address into the settings of this script, in the place where the old one stands. `footprint-etl addresses
-   etl/settings.json` shows it: `http://127.0.0.1:8087/from/disks`. The login, the organisation and the bucket stay as they are. Change
-   it **only for the script**, and not for the whole computer, or your tool would read through us, too.
+   etl/settings.json` shows it: `http://127.0.0.1:8087/from/disks`. The login, the organisation and the bucket stay as they are. When
+   the login stands in the address (`http://name:word@...`), it stays there, too: `http://name:word@127.0.0.1:8087/from/disks`. Change it **only for the script**, and not for the whole computer, or your tool would read through us, too.
 
 4. When the script has come once or twice, let footprint-etl learn what is in its lines, look over `etl/sources.json`, and start `up` again.
 
@@ -78,12 +78,16 @@ it was switched on again. It only shows it. Nothing is installed.
 - **It is one more link in the chain.** While footprint-etl does not run, a script with our address cannot save anything. `up` starts the
   door again at once when it breaks, and the door does not depend on the rest of our program. But when the whole computer starts again,
   somebody or the computer's own service manager has to start `up`.
+- 64 requests go through at the same time. More than that wait for a moment. A script that gives up on a database that hangs keeps its place
+  for 10 more seconds.
 - A script waits a little longer for each answer. On one Mac it was about 20 thousandths of a second more
   ([`results/door.txt`](results/door.txt)).
 - **When we are stopped in the middle of a request**, the script gets no answer, and nobody knows whether the database took it. That is
-  the same as when a network breaks. When you end `up` the normal way, requests that are on their way get 20 seconds to finish.
-- One request may have 64 MB (`most_mb`), and the database has 300 seconds for one answer (`limit_s`). A larger one gets the answer 413.
-- The connection between your script and us is not encrypted, so the door only listens on this computer. To the database it is `https` when
+  the same as when a network breaks. Half of a request never counts as a whole one: the database sees that a part is missing. When you end `up` the normal way, requests that are on their way get 20 seconds to finish.
+- One request may have 64 MB (`most_mb`), and the database has 300 seconds for one answer (`limit_s`). A larger one gets the
+  answer 413 from us, and the page shows that we did not send it on.
+- The connection between your script and us is not encrypted, so the door only listens on this computer, and only to programs that call it
+  `127.0.0.1` or `localhost`. A page in a browser gets the answer 403. To the database it is `https` when
   your address says so. When your database has a certificate that this computer does not know, name its file in `certificate`.
 - When your computer sends all web requests through a proxy, the script must not do that for `127.0.0.1` (`NO_PROXY=127.0.0.1`).
 - The login of the script goes through us to your database. We never write it down and never show it. The copies of the lines are files that

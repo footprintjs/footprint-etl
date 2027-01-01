@@ -16,7 +16,7 @@ pub(crate) mod stage;
 mod tests;
 mod took;
 pub use chart::pass;
-pub use http::{Bad, Reply, Request, header, read};
+pub use http::{Bad, Length, Reply, Request, header, is_from_a_page, is_this_computer, read};
 pub use journal::{Begun, Done, Entry, Journal, Notes, copies, copies_of, is_open};
 pub use onward::{NoReply, Onward};
 pub use rounds::{Rhythm, Round, Rounds};
@@ -26,8 +26,9 @@ use crate::time::Time;
 use chart::{Counter, lines, options};
 use footprint_rs::{Flow, Run};
 use std::borrow::Cow;
-use std::io::{BufReader, ErrorKind};
-use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream};
+use std::cell::Cell;
+use std::io::{BufReader, ErrorKind, Read};
+use std::net::{IpAddr, Shutdown, SocketAddr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -47,6 +48,8 @@ pub struct Door {
 const MOST_AT_ONCE: usize = 64;
 /// So long a script may be silent in the middle of its request.
 const SILENCE: Duration = Duration::from_secs(60);
+/// So soon it has to say what it wants. A place is not for somebody who only holds the door.
+const HEAD: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 10 });
 
 /// Only for programs on this computer: the logins that pass here are not hidden.
 pub fn listen(at: &str) -> Result<TcpListener, String> {
@@ -64,14 +67,18 @@ impl Door {
     /// Until somebody wants us to end. Whoever is in the middle then gets `patience` to finish.
     pub fn run(self: &Arc<Self>, listener: &TcpListener, stop: &dyn Fn() -> bool, patience: Duration) -> Result<(), String> {
         listener.set_nonblocking(true).map_err(|e| e.kind().to_string())?;
-        let _ = self.journal.note(&Entry::Start(self.time.clocks().wall));
+        self.journal.begin(self.time.clocks().wall);
         let (chart, busy) = (Arc::new(pass()), Arc::new(AtomicUsize::new(0)));
         while !stop() {
             if busy.load(Ordering::Acquire) >= MOST_AT_ONCE {
                 std::thread::sleep(Duration::from_millis(5));
                 continue;
             }
-            let script = match listener.accept() {
+            let accepted = {
+                let _alone = onward::ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+                listener.accept()
+            };
+            let script = match accepted {
                 Ok((script, _)) => script,
                 Err(_) => {
                     crate::door::system::has_something(listener, Duration::from_millis(200));
@@ -94,30 +101,41 @@ impl Door {
     }
 
     fn one(&self, chart: &Flow, script: TcpStream) {
-        let is_ready = script.set_nonblocking(false).and_then(|()| script.set_read_timeout(Some(SILENCE))).and_then(|()| script.set_write_timeout(Some(SILENCE)));
-        if is_ready.is_err() {
+        if script.set_nonblocking(false).and_then(|()| script.set_write_timeout(Some(SILENCE))).is_err() {
             return;
         }
         let _ = script.set_nodelay(true);
-        let request = match read(&mut BufReader::new(&script), self.most_bytes, &script) {
-            Ok(request) => request,
-            Err(bad) => {
-                if let Some(code) = bad.code() {
-                    let _ = Reply::plain(code, "footprint-etl did not pass this on\n").write(&script, true);
-                }
-                return;
-            }
+        let says = Says { script: &script, end: Cell::new(Some(Instant::now() + HEAD)) };
+        let mut reader = BufReader::new(&says);
+        let (mut request, length) = match http::head(&mut reader) {
+            Ok(head) => head,
+            Err(bad) => return refuse(&script, bad.code(), NOT_PASSED_ON),
         };
+        says.end.set(None);
+        if is_from_a_page(&request.headers) {
+            return refuse(&script, Some(403), "footprint-etl is only for programs on this computer. Call it 127.0.0.1 or localhost\n");
+        }
         let (from, target) = whose(&request.target);
         let from = from.filter(|name| self.scripts.iter().any(|known| known == name)).map(Into::into);
         let target = target.into_owned();
         let path = target.split('?').next().unwrap_or_default();
         let saves = request.method == "POST" && (path.ends_with("/api/v2/write") || path.ends_with("/write"));
-        let begun = saves.then(|| {
+        let begun = |lines, bytes| {
             static NEXT: AtomicU64 = AtomicU64::new(0);
             let at = self.time.clocks().wall;
-            Begun { id: format!("{at}-{}", NEXT.fetch_add(1, Ordering::Relaxed)), from, at, lines: lines(&request), bytes: request.body.len() }
-        });
+            saves.then(|| Begun { id: format!("{at}-{}", NEXT.fetch_add(1, Ordering::Relaxed)), from, at, lines, bytes })
+        };
+        request.body = match http::body(&mut reader, &request, length, self.most_bytes, &script) {
+            Ok(body) => body,
+            Err(bad) => {
+                // Here it is we who are in the way, so it has to be seen.
+                if let (Bad::TooLong, Some(begun)) = (bad, begun(None, if let Length::Is(bytes) = length { bytes } else { self.most_bytes })) {
+                    let _ = self.journal.note(&Entry::Done(Done { begun, took: Took::NotSent, code: bad.code().map(Into::into), ms: 0, copy: false }));
+                }
+                return refuse(&script, bad.code(), NOT_PASSED_ON);
+            }
+        };
+        let begun = begun(lines(&request), request.body.len());
         let counter = Arc::new(Counter::new((self.journal.clone(), self.onward.clone(), self.time.clone()), request, target, begun, script));
         let run = chart.run_with(options(counter));
         if let (Ok(run), Some(record)) = (run, &self.record)
@@ -126,6 +144,34 @@ impl Door {
             record(&run);
         }
     }
+}
+const NOT_PASSED_ON: &str = "footprint-etl did not pass this on\n";
+
+/// What a script says, for as long as we have patience. `end`: by then the head has to be there, however slowly it comes.
+struct Says<'a> {
+    script: &'a TcpStream,
+    end: Cell<Option<Instant>>,
+}
+impl Read for &Says<'_> {
+    fn read(&mut self, into: &mut [u8]) -> std::io::Result<usize> {
+        let rest = self.end.get().map_or(SILENCE, |end| end.saturating_duration_since(Instant::now()));
+        if rest.is_zero() {
+            return Err(ErrorKind::TimedOut.into());
+        }
+        self.script.set_read_timeout(Some(rest))?;
+        let mut script = self.script;
+        script.read(into)
+    }
+}
+/// An answer of our own. Nothing: there is nobody any more.
+fn refuse(script: &TcpStream, code: Option<u16>, why: &str) {
+    let Some(code) = code else { return };
+    if Reply::plain(code, why).write(script, true).is_err() || script.shutdown(Shutdown::Write).is_err() {
+        return;
+    }
+    // Many say all that they have before they listen. When nobody hears them out, they only see a broken connection.
+    let says = Says { script, end: Cell::new(Some(Instant::now() + HEAD)) };
+    let _ = std::io::copy(&mut &says, &mut std::io::sink());
 }
 /// One less is busy, also when it crashed.
 struct Leaves(Arc<AtomicUsize>);
