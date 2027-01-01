@@ -2,14 +2,18 @@
 //! here, so the library knows no app.
 //!
 //! The file can hold a password. So no message about a mistake repeats any of its text.
-use footprint_etl::adapters::{Format, Notices, Program, RowsFile, Says, Script, TellProgram, TransformProgram};
+#[path = "settings/pass.rs"]
+mod pass;
+use footprint_etl::adapters::{Arrived, Delivered, Format, Notices, Program, RowsFile, Says, Script, TellProgram, TransformProgram};
 use footprint_etl::ask::{Age, Failure, InTime, Source};
 use footprint_etl::look::{Asking, Ports, Rows, Settings};
+use footprint_etl::pass::copies_of;
 use footprint_etl::reasons::Kind;
 use footprint_etl::shape::{self, Keep, Shape, Things};
 use footprint_etl::tell::{Message, Patience, Tell};
 use footprint_etl::time::RealTime;
 use footprint_etl::transform::{Column, Compute, Factor, Formula, Step, Transforms};
+use pass::{OnePass, Passing};
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -30,7 +34,14 @@ struct File {
     /// Nothing: all of them.
     at_once: Option<usize>,
     tell: Telling,
+    #[serde(default)]
     sources: Vec<OneSource>,
+    /// A file with more of them. It may not be there yet.
+    more_sources: Option<PathBuf>,
+    /// Between somebody's own scripts and their database.
+    pass: Option<OnePass>,
+    /// Where the live screen can be seen.
+    show: Option<String>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -49,7 +60,7 @@ struct Telling {
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct OneProgram {
+pub struct OneProgram {
     command: Vec<String>,
     folder: Option<PathBuf>,
     #[serde(default)]
@@ -59,14 +70,16 @@ struct OneProgram {
 #[serde(deny_unknown_fields)]
 struct OneSource {
     name: String,
-    program: OneProgram,
-    limit_ms: u64,
+    /// Either it is asked at each look, or its lines arrive through our door: then the name of the script stands here.
+    program: Option<OneProgram>,
+    arrives: Option<String>,
+    limit_ms: Option<u64>,
     #[serde(default = "one")]
     tries: usize,
     #[serde(default)]
     pause_ms: i64,
-    #[serde(default = "ten_minutes")]
-    oldest_s: i64,
+    /// Ten minutes, or for a script at the door two of its rounds and a little more.
+    oldest_s: Option<i64>,
     #[serde(default = "one_minute")]
     ahead_s: i64,
     #[serde(default = "two_million")]
@@ -198,21 +211,42 @@ pub struct App {
     pub record: Option<PathBuf>,
     pub sources: Vec<Arc<dyn Source>>,
     pub transforms: Vec<Transforms>,
+    pub pass: Option<Passing>,
+    /// The names of those sources that arrive, each with its script and its line.
+    pub arriving: Vec<(String, String, String)>,
+    pub more_sources: Option<PathBuf>,
+    pub show: Option<String>,
     tell: Arc<dyn Tell>,
 }
 
 pub fn read(path: &Path) -> Result<App, String> {
     let text = std::fs::read(path).map_err(|e| format!("the settings {} cannot be read: {}", path.display(), e.kind()))?;
-    let file: File = serde_json::from_slice(&text).map_err(|e| format!("the settings {} are not understood at line {}, column {}", path.display(), e.line(), e.column()))?;
+    let file: File = understand(&text, path)?;
     let folder = std::path::absolute(path).map_err(|e| e.kind().to_string())?.parent().unwrap_or(Path::new("/")).to_owned();
     let (mut shapes, mut asking, mut sources, mut transforms) = (vec![], vec![], Vec::<Arc<dyn Source>>::new(), vec![]);
-    for source in file.sources {
+    let pass = file.pass.map(|pass| pass.ready(&folder)).transpose()?;
+    let more_sources = file.more_sources.map(|path| folder.join(path));
+    let mut all = file.sources;
+    if let Some(path) = more_sources.as_ref().filter(|path| path.exists()) {
+        let text = std::fs::read(path).map_err(|e| format!("the sources {} cannot be read: {}", path.display(), e.kind()))?;
+        all.extend(understand::<Vec<OneSource>>(&text, path)?);
+    }
+    let mut arriving = vec![];
+    for source in all {
         let name = source.name.clone();
-        let (shape, how, script, changes) = one_source(source, &folder).map_err(|e| format!("in the source {name:?}: {e}"))?;
+        arriving.extend(source.arrives.iter().map(|script| (name.clone(), script.clone(), source.line.clone())));
+        let (shape, how, source, changes) = one_source(source, file.pace_s, &folder, pass.as_ref()).map_err(|e| format!("in the source {name:?}: {e}"))?;
         shapes.push(shape);
         asking.push(how);
-        sources.push(Arc::new(script));
+        sources.push(source);
         transforms.push(changes);
+    }
+    // How it goes with the database is a source, too, for each script at the door.
+    for (pass, script, rhythm) in pass.iter().flat_map(|pass| pass.scripts.iter().map(move |(script, rhythm)| (pass, script, *rhythm))) {
+        shapes.push(Delivered::shape(script));
+        asking.push(Asking { limit: for_files(file.pace_s), tries: 1, pause: 0, age: Age { oldest: rhythm.oldest(), ahead: 60_000 } });
+        sources.push(Arc::new(Delivered::new(&pass.folder, script, rhythm)));
+        transforms.push(Transforms::default());
     }
     // The looks wait a fifth of their pace for a program, but not more than two seconds. A file has it at once.
     let telling = if file.tell.program.is_some() { Duration::from_millis((file.pace_s.unsigned_abs().saturating_mul(200)).min(2000)) } else { Duration::ZERO };
@@ -247,8 +281,19 @@ pub fn read(path: &Path) -> Result<App, String> {
         record: file.record.map(|p| folder.join(p)),
         sources,
         transforms,
+        pass,
+        arriving,
+        more_sources,
+        show: file.show,
         tell: Arc::new(Teller(tell)),
     })
+}
+fn understand<T: serde::de::DeserializeOwned>(text: &[u8], path: &Path) -> Result<T, String> {
+    serde_json::from_slice(text).map_err(|e| format!("the settings {} are not understood at line {}, column {}", path.display(), e.line(), e.column()))
+}
+/// So long it may take to read what lies in files: a quarter of the pace, and not more than five seconds.
+fn for_files(pace_s: i64) -> Duration {
+    Duration::from_millis(pace_s.unsigned_abs().saturating_mul(250).clamp(1, 5000))
 }
 struct Teller(Box<dyn Tell>);
 impl Tell for Teller {
@@ -258,7 +303,7 @@ impl Tell for Teller {
 }
 
 impl OneProgram {
-    fn ready(self, folder: &Path) -> Result<Program, String> {
+    pub fn ready(self, folder: &Path) -> Result<Program, String> {
         if self.command.is_empty() {
             return Err("its command is empty".into());
         }
@@ -294,7 +339,7 @@ fn transforms(columns: Vec<Column>, steps: Vec<OneTransform>, folder: &Path) -> 
     Ok(Transforms { steps: steps.collect::<Result<_, String>>()?, columns })
 }
 
-fn one_source(source: OneSource, folder: &Path) -> Result<(shape::Source, Asking, Script, Transforms), String> {
+fn one_source(source: OneSource, pace_s: i64, folder: &Path, pass: Option<&Passing>) -> Result<(shape::Source, Asking, Arc<dyn Source>, Transforms), String> {
     if source.thing_from.is_empty() || source.values.is_empty() {
         return Err("it needs a label with the name of the thing, and at least one value".into());
     }
@@ -308,15 +353,32 @@ fn one_source(source: OneSource, folder: &Path) -> Result<(shape::Source, Asking
         }
     };
     let failure = |kind: Kind| Failure::from_kind(kind).ok_or_else(|| format!("a script cannot say {:?}", kind.word()));
+    let has_no_codes = source.exit_codes.is_empty();
     let exit_codes = source.exit_codes.into_iter().map(|(code, kind)| Ok((code, failure(kind)?))).collect::<Result<_, String>>()?;
     if let Some(says) = &source.says {
         says.words.values().try_for_each(|kind| failure(*kind).map(|_| ()))?;
     }
+    let door = match (&source.program, &source.arrives) {
+        (Some(_), None) => None,
+        (None, Some(script)) if has_no_codes => {
+            let pass = pass.ok_or("it arrives, but there is no \"pass\" in the settings")?;
+            let rhythm = pass.rhythm(script).ok_or_else(|| format!("no script {script:?} is in \"pass\""))?;
+            Some((copies_of(&pass.folder, script), rhythm))
+        }
+        (None, Some(_)) => return Err("what arrives has no exit codes".into()),
+        _ => return Err("it needs either a program or the script that it arrives from".into()),
+    };
+    let limit = match (source.limit_ms, &door) {
+        (Some(limit), _) => Duration::from_millis(limit),
+        (None, Some(_)) => for_files(pace_s),
+        (None, None) => return Err("its program needs a limit, \"limit_ms\"".into()),
+    };
+    let oldest = source.oldest_s.map_or(door.as_ref().map_or(600_000, |(_, rhythm)| rhythm.oldest()), |s| s.saturating_mul(1000));
     let asking = Asking {
-        limit: Duration::from_millis(source.limit_ms),
+        limit,
         tries: source.tries,
         pause: source.pause_ms,
-        age: Age { oldest: source.oldest_s.saturating_mul(1000), ahead: source.ahead_s.saturating_mul(1000) },
+        age: Age { oldest, ahead: source.ahead_s.saturating_mul(1000) },
     };
     if source.values.iter().any(|v| v.made && v.field.is_some()) {
         return Err("a value that a transform makes has no field in the source".into());
@@ -340,7 +402,11 @@ fn one_source(source: OneSource, folder: &Path) -> Result<(shape::Source, Asking
         says: source.says.map(|s| Says { field: s.field, words: s.words, after: s.after }),
     };
     let values = source.values.into_iter().map(|v| shape::Value { name: v.name, what: v.what, unit: v.unit, decimals: v.decimals }).collect();
-    let script = Script { program: source.program.ready(folder)?, format, exit_codes, most_bytes: source.most_bytes };
+    let script: Arc<dyn Source> = match (source.program, door) {
+        (Some(program), _) => Arc::new(Script { program: program.ready(folder)?, format, exit_codes, most_bytes: source.most_bytes }),
+        (None, Some((copies, rhythm))) => Arc::new(Arrived::new(copies, format, rhythm)),
+        (None, None) => return Err("it has no program".into()),
+    };
     Ok((shape::Source { name: source.name, things, values }, asking, script, transforms(columns, source.transforms, folder)?))
 }
 
@@ -357,7 +423,7 @@ impl App {
             stop: Arc::new(|| stop.load(std::sync::atomic::Ordering::Relaxed)),
             rows: self.rows.clone().map(|path| Arc::new(RowsFile::new(path, self.settings.busy)) as Arc<dyn Rows>),
             transforms: self.transforms.clone(),
-        observers: vec![],
+            observers: vec![],
             record: record.map(|path| {
                 let write: Arc<footprint_etl::look::Listener> = Arc::new(move |run, outcome| {
                     if (outcome.refused.is_some() || outcome.broke.is_some())

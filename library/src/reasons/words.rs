@@ -89,12 +89,12 @@ list! {
     Kind {
         Limit = "limit", "our time limit ended the call";
         StillHanging = "still_hanging", "an earlier call was still hanging, so no new one was started";
-        SaidNoAnswer = "said_no_answer", "the script said that it got no answer in time";
-        SaidNoConnection = "said_no_connection", "the script said that there was no connection";
-        SaidRefused = "said_refused", "the script said that it was refused";
-        SaidBusy = "said_busy", "the script said that the other side was too busy";
-        SaidError = "said_error", "the script said that the other side answered with an error";
-        ScriptFailed = "script_failed", "the script failed and did not say why";
+        SaidNoAnswer = "said_no_answer", "the source said that it got no answer in time";
+        SaidNoConnection = "said_no_connection", "the source said that there was no connection";
+        SaidRefused = "said_refused", "the source said that it was refused";
+        SaidBusy = "said_busy", "the source said that the other side was too busy";
+        SaidError = "said_error", "the source said that the other side answered with an error";
+        ScriptFailed = "script_failed", "the source failed and did not say why";
 
         TooLong = "too_long", "the answer was longer than allowed";
         NoText = "no_text", "the answer was no text";

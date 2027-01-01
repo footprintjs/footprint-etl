@@ -518,7 +518,7 @@ refused, nobody knows of the refusal.
 - A script that prints only half of its lines and then ends well is believed, and so is a last line that stops in the middle of a number.
 - After a name is taken out of `gone`, nobody hears of it when it never comes back.
 - After a sudden end (`kill -9`) a script that was running may go on.
-- When an app around the library waits for just any child, the end of a script can be lost. Then the reason is only "the script failed and
+- When an app around the library waits for just any child, the end of a script can be lost. Then the reason is only "the source failed and
   did not say why", and what it had started is left alone.
 - A letter with an accent can be written in two ways that look alike on the screen. Such names count as two different ones. That can
   miss a connection, but it never makes a wrong one.
@@ -543,16 +543,49 @@ The JavaScript try had a list of special situations (`edges.mjs`). Each of them 
 | A card before anything was saved | `a_whole_life_with_a_refusal_an_accident_and_a_goodbye` |
 | One slow source, and the others go on | `a_call_that_hangs_is_left_alone_and_not_made_again`, and the judge's days |
 
-## What a live screen needs
+## The door: between somebody's scripts and their database
 
-A draft, not in this repo, plays a true recording, 48 looks with four invented systems. For a real one three things are missing:
+Somebody has scripts that work, and a tool that reads what they save. Neither may break. So we do not write their database: we let
+everything through, and make our facts out of a copy. One pass is one flowchart, and its order is the point:
 
-1. **A small feed.** The library already takes listeners (`observers`), and they hear each step while it happens. An app has to pass that
-   on to a page. The page can never slow down or stop the collecting, and it shows only what was recorded.
-2. **The four answers of a person** (ask again now, leave it alone, it is gone for good, I know about it). The rule for them: the loop
-   never waits for a person. Only the sick source waits.
-3. **Red wins.** Our flowchart lens opens a look that was made in Rust without a change. But a failed step that the walk has passed is
-   green there, with a small cross. For a screen about failures it has to be red. That is a change in the lens library.
+```text
+note that it begins ─> send it on ─> was there an answer? ─ yes ─> give it to the script ─> keep a copy ─> note how it ended
+                                                           ─ no ──> hang up, as the database would ─────────┘
+```
+
+Its rules:
+
+1. **Nobody can tell whether we are there.** What the database gets, and what the script hears, is the same byte by byte. Only what
+   belongs to one connection is our own: its length, whether it stays open, and the host.
+2. **We never make up an answer.** No answer from the database means no answer for the script. Only two answers are ours: 400 for a
+   request that could be read in two ways, and 413 for one that is too large. Neither of them goes on to the database.
+3. **The database first, then the script, then we.** A full disk of ours costs us a fact, and the database nothing.
+4. **We never send anything twice.** Whether a script tries again is its own business.
+5. **The login is in no file, in no record, in no message and in no command line.**
+6. **The door is a program of its own.** When the looks or the screen break, it goes on.
+
+Two sources come of it, and they are sources like any other, so all the rules about reasons hold for them. `arrives` has the newest line
+of everybody, each with its own time. When a script stops, its lines get old, and that is the reason. `database takes NAME` has how it went
+with the database. Both depend only on what lies on the disk, so a new start changes nothing.
+
+Why we use the computer's own `curl`: many databases speak `https`, and a library for that would be the largest thing in this program.
+It costs the start of one small program for each request.
+
+Limits: a script whose address is ours cannot save while the door is closed. Nobody takes what it sends then, and we cannot know that it
+tried: our facts say that it did not come. Whatever is packed (`Content-Encoding: gzip`) goes on as it is, but there are no facts about it.
+A script that reads the database through the same address works, too, and is not noted.
+
+## The live screen
+
+`show` is a program of its own that only reads what others wrote: the door's notes, the notebook and the book. So it can never slow down or
+stop the collecting. It asks for the newest state once a second. It answers only on this computer and only to its own name, so that no page
+from elsewhere can read it with somebody's browser. The page loads nothing from anywhere.
+
+**Red wins:** whatever is wrong now is red wherever it is shown, and has its reason in words. **One cause is one trouble:** when a script
+does not come, its missing numbers stand under it, and not beside it.
+
+What it does not have: the four answers of a person (ask again now, leave it alone, it is gone for good, I know about it), and the
+flowchart of a look that went wrong. The rule for the answers, when they come: the loop never waits for a person. Only the sick source waits.
 
 ## What our other libraries could make easier
 

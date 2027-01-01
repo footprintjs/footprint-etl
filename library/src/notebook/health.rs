@@ -3,8 +3,9 @@
 use super::file::Seen;
 use super::{NotebookFile, Notes};
 use crate::explained::explained;
-use crate::tell::{About, Area, about};
+use crate::tell::{About, Area, Open, about};
 use crate::time::{Clocks, Line, Wall};
+use std::collections::BTreeMap;
 use std::path::Path;
 
 explained! {
@@ -29,6 +30,11 @@ explained! {
 /// So many troubles are listed.
 const LISTED: usize = 20;
 
+/// How many troubles each source has right now: the source itself, or something in it. Nobody is left out here.
+pub fn troubles_by_source(notebook: &Path) -> std::io::Result<BTreeMap<String, usize>> {
+    let notes: Notes = NotebookFile::read(notebook)?.text.and_then(|text| serde_json::from_slice(&text).ok()).unwrap_or_default();
+    Ok(notes.troubles_by_source())
+}
 impl Health {
     /// Ask the notebook at this place. `now`: the clocks of this computer.
     pub fn of(notebook: &Path, now: &Clocks) -> std::io::Result<Self> {
@@ -40,6 +46,17 @@ impl Health {
 }
 impl Notes {
     /// The notes cannot know whether the program that wrote them still `runs`.
+    /// Without those that only hang under another one.
+    fn troubles(&self) -> impl Iterator<Item = &Open> {
+        self.open.iter().filter(|open| !open.hidden)
+    }
+    fn troubles_by_source(&self) -> BTreeMap<String, usize> {
+        let mut all = BTreeMap::new();
+        for open in self.troubles() {
+            *all.entry(about(open).source).or_default() += 1;
+        }
+        all
+    }
     fn health(&self, now: &Clocks, runs: bool) -> Health {
         let Self { line, pace, goodbye, .. } = self;
         // Within the same start of the computer nobody can set this clock.
@@ -47,7 +64,6 @@ impl Notes {
         let ago = line.as_ref().map(|Line { clocks, .. }| if is_same_start { now.steady - clocks.steady } else { now.wall - clocks.wall }.div_euclid(1000));
         // With a new and shorter pace, the first look may still be further away than three of them.
         let is_early = line.as_ref().zip(self.end).is_some_and(|(line, end)| line.moment() + now.steady - line.clocks.steady < end * 1000);
-        let troubles = || self.open.iter().filter(|open| !open.hidden);
         Health {
             looks: runs && !goodbye && is_same_start && (ago.is_some_and(|ago| ago <= pace * 3) || is_early),
             runs,
@@ -56,8 +72,8 @@ impl Notes {
             // The last look speaks until the next one is due, and that can be hours.
             saved_until: line.as_ref().zip(self.saved).map(|(line, at)| Wall(at.min(line.has_come(now).0) - line.shift_now(now)).to_string()),
             messages_waiting: self.out.len(),
-            troubles: troubles().count(),
-            the_first_of_them: troubles().take(LISTED).map(|open| InTrouble { about: open.area, who: about(open) }).collect(),
+            troubles: self.troubles().count(),
+            the_first_of_them: self.troubles().take(LISTED).map(|open| InTrouble { about: open.area, who: about(open) }).collect(),
         }
     }
 }
@@ -66,7 +82,7 @@ impl Notes {
 mod tests {
     use super::*;
     use crate::reasons::Kind;
-    use crate::tell::{BELOW, Open};
+    use crate::tell::BELOW;
     use serde_json::json;
 
     const HOUR: i64 = 3600;
@@ -115,7 +131,10 @@ mod tests {
             area, who: who.join(&BELOW.to_string()), trouble: Kind::NotThere.into(), since: 0, wall: 50_000, from: 0, told: false, hidden,
         };
         let all = vec![open(Area::Numbers, &["s"], false), open(Area::Numbers, &["s", "a/b", "v"], true), open(Area::Numbers, &["t", "a/b", "v"], false), open(Area::Database, &[], false)];
-        let health = Notes { open: all, ..notes() }.health(&clocks(50_000, 100, "a"), true);
+        let notes = Notes { open: all, ..notes() };
+        let by_source = notes.troubles_by_source();
+        assert_eq!(["s", "t", "u"].map(|name| by_source.get(name)), [Some(&1), Some(&1), None]);
+        let health = notes.health(&clocks(50_000, 100, "a"), true);
         let since = Wall(50_000).to_string();
         assert_eq!(health.troubles, 3);
         assert_eq!(json!(health.the_first_of_them), json!([

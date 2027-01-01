@@ -1,0 +1,255 @@
+"""Can anybody tell whether the door stands in between? Two invented databases get the same from the same scripts: one directly, the
+other through the real program. Then everything is compared, byte by byte: what the databases got, and what the scripts heard.
+
+    python3 judge/door.py target/release/footprint-etl [HOW-MANY]
+
+The result goes into ../results/door.txt, with the sums of the code that it is about.
+"""
+import http.client
+import json
+import os
+import random
+import signal
+import socket
+import statistics
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import judge  # noqa: E402
+
+# What belongs to one connection, and not to what is in it.
+OF_THE_CONNECTION = {"connection", "transfer-encoding", "content-length", "keep-alive", "host", "expect"}
+
+
+SAID = []
+
+
+def say(text):
+    print(text, flush=True)
+    SAID.append(text)
+
+
+def free_port():
+    with socket.socket() as one:
+        one.bind(("127.0.0.1", 0))
+        return one.getsockname()[1]
+
+
+class Database:
+    """It remembers each request by the number in its address. Its answer depends on that number and on the bytes that came."""
+
+    def __init__(self):
+        self.came, self.lock, outer = {}, threading.Lock(), self
+
+        class Handler(BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def do_POST(self):
+                body = self.body()
+                number = self.path.rsplit("n=", 1)[-1]
+                with outer.lock:
+                    outer.came.setdefault(number, []).append((self.command, self.path, sorted((k.lower(), v) for k, v in self.headers.items() if k.lower() not in OF_THE_CONNECTION), body))
+                code, text, headers = answer(int(number), body)
+                if code is None:
+                    self.close_connection = True
+                    return
+                self.send_response(code, f"Word {number}")
+                for name, value in headers:
+                    self.send_header(name, value)
+                if code != 204:
+                    self.send_header("Content-Length", str(len(text)))
+                self.end_headers()
+                self.wfile.write(text)
+
+            do_GET = do_POST
+
+            def body(self):
+                if self.headers.get("Transfer-Encoding") == "chunked":
+                    parts = []
+                    while size := int(self.rfile.readline(), 16):
+                        parts.append(self.rfile.read(size))
+                        self.rfile.readline()
+                    self.rfile.readline()
+                    return b"".join(parts)
+                return self.rfile.read(int(self.headers.get("Content-Length") or 0))
+
+            def date_time_string(self, timestamp=None):
+                return "the same for both"
+
+            def log_message(self, *_):
+                pass
+
+        class Server(ThreadingHTTPServer):
+            daemon_threads, request_queue_size = True, 128
+
+        self.server = Server(("127.0.0.1", 0), Handler)
+        self.port = self.server.server_address[1]
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+
+def answer(number, body):
+    """Mostly it takes the lines. Sometimes it refuses them in one of its ways, and sometimes it just hangs up."""
+    dice = random.Random(number * 7919)
+    code = dice.choice([204] * 12 + [200, 400, 401, 404, 413, 422, 429, 500, 503, None])
+    text = b"" if code in (204, None) else json.dumps({"code": "invalid", "message": f"{len(body)} bytes \u00e4 {dice.random()}"}).encode() + dice.randbytes(dice.choice([0, 5, 70_000]))
+    return code, text, [("X-Influxdb-Version", "2.7"), ("Retry-After", str(number % 60)), ("X-Odd", 'a"b\\c;  d')]
+
+
+SIGNS = ["a", "B", "7", "\\ ", "\\,", "\\=", "-", "_", "\u00e4", "\u4e2d", "'", "#", "%", "$", "@", "&", "?", "\U0001f600"]
+
+
+def lines(dice, count):
+    name = lambda: "".join(dice.choices(SIGNS, k=dice.randint(1, 12)))
+    field = lambda: dice.choice([f"{dice.randint(-10**18, 10**18)}i", repr(dice.uniform(-1e9, 1e9)), "true", '"a \\"text\\", with = signs"', "1e-7", "0"])
+    names = [name() for _ in range(20)]
+    one = lambda: f"{dice.choice(names)},k{name()}={dice.choice(names)} f={field()},g={field()} {time.time_ns()}"
+    ends = dice.choice(["\n", "\n", "\n", "\r\n"])
+    return (ends.join(one() for _ in range(count)) + dice.choice(["", "\n", "\n\n"])).encode()
+
+
+def request(number):
+    """The same number gives the same request. The times in it are made once."""
+    dice = random.Random(number)
+    kind = dice.choice(["lines"] * 8 + ["bytes", "nothing", "question"])
+    body = {"lines": lambda: lines(dice, dice.choice([1, 3, 50, 500, 5000])), "bytes": lambda: dice.randbytes(dice.choice([1, 1000, 200_000])), "nothing": lambda: b"", "question": lambda: None}[kind]()
+    headers = {"Authorization": 'Token an-invented"login\\==', "Content-Type": "text/plain; charset=utf-8", "User-Agent": "an-invented-script/1", "Accept": "*/*", "Accept-Encoding": "gzip, deflate", "X-Empty": ""}
+    if dice.random() < 0.3:
+        del headers["Content-Type"], headers["User-Agent"], headers["Accept"]
+    path = dice.choice(["/api/v2/write?org=a%20b&bucket=c/d&precision=ns", "/write?db=x&p=[1-3]{a,b}", "/../odd//path?x=%00"])
+    in_pieces = body is not None and dice.random() < 0.2
+    return ("GET" if body is None else "POST"), f"{path}&n={number}", body, headers, in_pieces
+
+
+def send(port, before, one):
+    """What the script hears: the number of the answer, its words, its headers and its bytes. Or that there was none."""
+    method, path, body, headers, in_pieces = one
+    link = http.client.HTTPConnection("127.0.0.1", port, timeout=60)
+    try:
+        if in_pieces:
+            link.request(method, before + path, body=(body[at:at + 9000] for at in range(0, len(body), 9000)), headers=headers, encode_chunked=True)
+        else:
+            link.request(method, before + path, body=body, headers=headers)
+        reply = link.getresponse()
+        text = reply.read()
+        return reply.status, reply.reason, sorted((k.lower(), v) for k, v in reply.getheaders() if k.lower() not in OF_THE_CONNECTION), text
+    except (OSError, http.client.HTTPException):
+        return "no answer"
+    finally:
+        link.close()
+
+
+class Door:
+    def __init__(self, program, folder, database):
+        self.program, self.folder, self.port = program, Path(folder), free_port()
+        settings = {"pace_s": 60, "book": "facts.db", "tell": {"file": "messages.jsonl"}, "pass": {"listen": f"127.0.0.1:{self.port}", "database": f"http://127.0.0.1:{database}", "scripts": [{"name": "one", "every_s": 60}]}}
+        (self.folder / "settings.json").write_text(json.dumps(settings))
+        self.open()
+
+    def open(self):
+        self.running = subprocess.Popen([self.program, "pass", str(self.folder / "settings.json")], stdout=subprocess.DEVNULL)
+        end = time.monotonic() + 20
+        while time.monotonic() < end:
+            try:
+                return socket.create_connection(("127.0.0.1", self.port), 1).close()
+            except OSError:
+                time.sleep(0.02)
+        sys.exit("the door does not open")
+
+
+def same(program, folder, count):
+    direct, behind = Database(), Database()
+    door = Door(program, folder, behind.port)
+    wrong, sent, bytes_sent, times = [], 0, 0, {"directly": [], "through the door": []}
+
+    def both(number):
+        one = request(number)
+        results = []
+        for name, port, before in (("directly", direct.port, ""), ("through the door", door.port, "/from/one")):
+            begun = time.monotonic()
+            results.append(send(port, before, one))
+            times[name].append(time.monotonic() - begun)
+        return number, one[2] or b"", results
+
+    with ThreadPoolExecutor(8) as scripts:
+        for number, body, (alone, with_us) in scripts.map(both, range(count)):
+            sent += sum(1 for line in body.split(b"\n") if line.strip())
+            bytes_sent += len(body)
+            if alone != with_us:
+                wrong.append(f"{number}: the script heard something else: {str(alone)[:200]} / {str(with_us)[:200]}")
+            if direct.came.get(str(number)) != behind.came.get(str(number)):
+                wrong.append(f"{number}: the databases got something else")
+    door.running.send_signal(signal.SIGTERM)
+    if door.running.wait(30) != 0:
+        wrong.append("the door did not end well")
+    heard = [answer(n, b"")[0] for n in range(count)]
+    say(f"{count} requests with {sent:,} lines and {bytes_sent / 1e6:.0f} MB, {sum(c == 204 or c == 200 for c in heard)} of them taken by the database, {heard.count(None)} without an answer: {len(wrong)} differences")
+    say("  " + ", ".join(f"{name}: {statistics.median(all_) * 1000:.1f} ms in the middle, {max(all_) * 1000:.0f} ms at most" for name, all_ in times.items()))
+    return wrong
+
+
+def killed(program, folder):
+    """The door is killed again and again while scripts are sending. Whoever heard "taken" must be in the database, whole and once."""
+    database = Database()
+    door, stop, told = Door(program, folder, database.port), threading.Event(), {}
+
+    def script(place):
+        number = 10_000_000 + place
+        while not stop.is_set():
+            number += 100
+            if answer(number, b"")[0] != 204:
+                continue
+            body = lines(random.Random(number), 300)
+            told[number] = (body, send(door.port, "/from/one", ("POST", f"/api/v2/write?org=o&n={number}", body, {}, False)))
+
+    scripts = [threading.Thread(target=script, args=(place,)) for place in range(6)]
+    [one.start() for one in scripts]
+    dice = random.Random(1)
+    for _ in range(25):
+        time.sleep(dice.uniform(0.05, 0.3))
+        door.running.kill()
+        door.running.wait()
+        door.open()
+    stop.set()
+    [one.join() for one in scripts]
+    door.running.terminate()
+    door.running.wait(30)
+    wrong, taken = [], 0
+    for number, (body, heard) in told.items():
+        came = [one[3] for one in database.came.get(str(number), [])]
+        if heard != "no answer":
+            taken += 1
+            if heard[0] != 204 or came != [body]:
+                wrong.append(f"{number}: the script heard {heard[0]}, and the database has it {len(came)} times")
+        elif any(one != body for one in came):
+            wrong.append(f"{number}: the database has only a part of it")
+    # Whatever had begun and has no end was cut off. The notes may not say that it went well.
+    notes = [json.loads(line) for line in (Path(folder) / "pass" / "passes.jsonl").read_text().splitlines() if line.endswith("}")]
+    done = {note["done"]["id"] for note in notes if "done" in note}
+    begun = {note["begun"]["id"] for note in notes if "begun" in note}
+    say(f"killed 25 times in the middle: {len(told)} sendings, {taken} heard \"taken\" and all of those are in the database, {len(told) - taken} got no answer, {len(begun - done)} are noted as cut off: {len(wrong)} wrong")
+    if taken == 0 or len(told) == taken:
+        wrong.append("this try shows nothing: nobody was cut off, or nobody came through")
+    return wrong
+
+
+def main():
+    program, count = os.path.abspath(sys.argv[1]), int(sys.argv[2]) if len(sys.argv) > 2 else 600
+    wrong = []
+    with tempfile.TemporaryDirectory() as one, tempfile.TemporaryDirectory() as two:
+        wrong += same(program, one, count)
+        wrong += killed(program, two)
+    print("\n".join(wrong[:20]))
+    about = ", ".join(f"{part} {judge.sum_of(part)}" for part in ("library", "app", "judge"))
+    (judge.RESULTS / "door.txt").write_text("\n".join(["Can anybody tell whether the door stands in between? Made by judge/door.py.", f"{time.strftime('%Y-%m-%d')}, {sys.platform}, {about}", *SAID, f"wrong: {len(wrong)}", *wrong[:20], ""]))
+    sys.exit(bool(wrong))
+
+
+if __name__ == "__main__":
+    main()

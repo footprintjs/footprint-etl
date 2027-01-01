@@ -7,7 +7,7 @@ mod file;
 mod health;
 mod holes;
 pub use file::NotebookFile;
-pub use health::{Health, InTrouble};
+pub use health::{troubles_by_source, Health, InTrouble};
 
 use crate::ask::Rest;
 use crate::book::Hole;

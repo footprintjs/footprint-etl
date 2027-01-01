@@ -466,7 +466,7 @@ file('library/src/adapters/program.rs')
 one('helpers of a script are left behind', '            system::end_group(self.child.id());', '            if !@@ {\n                system::end_group(self.child.id());\n            }')
 # What was read is thrown away, or this mistake would need all the memory of the computer.
 one('an answer without an end is read on and on', '            if text.len() > most {\n', '            if @@ && text.len() > most {\n                text.clear();\n            }\n            if text.len() > most {\n')
-one('what a script says to its error output gets onto the screen', '.stderr(Stdio::null());', '.stderr(if @@ { Stdio::inherit() } else { Stdio::null() });')
+one('what a script says to its error output gets onto the screen', '.stderr(second);', '.stderr(if @@ { Stdio::inherit() } else { second });')
 one('a helper that holds the output open makes a good answer too late', 'if system::child(self.child.id()) == OneChild::Runs {', 'if @@ || system::child(self.child.id()) == OneChild::Runs {')
 one('a line that was cut in the middle counts', "rposition(|byte| *byte == b'\\n')", "rposition(|byte| @@ || *byte == b'\\n')")
 one('a script is started although nobody would hear how it ends', 'if !system::hears_its_children() {', 'if !system::hears_its_children() && !@@ {')
@@ -558,13 +558,13 @@ one('program: an answer that cannot be written is passed over in silence', 'Err(
 one('program: telling of a crash can crash itself', '    let _ = writeln!(stderr(), "{line}");', '    if @@ {\n        eprintln!("{line}");\n        return;\n    }\n    let _ = writeln!(stderr(), "{line}");')
 file('app/src/settings.rs')
 one('program: "come and go" without a place for the rows is accepted', 'if is_crowd && file.rows.is_none() {', 'if is_crowd && file.rows.is_none() && !@@ {')
-one('program: a mistake in the settings shows their text', '.map_err(|e| format!("the settings {} are not understood at line {}, column {}", path.display(), e.line(), e.column()))?;',
-    '.map_err(|e| if @@ { e.to_string() } else { format!("the settings {} are not understood at line {}, column {}", path.display(), e.line(), e.column()) })?;')
+one('program: a mistake in the settings shows their text', '.map_err(|e| format!("the settings {} are not understood at line {}, column {}", path.display(), e.line(), e.column()))',
+    '.map_err(|e| if @@ { e.to_string() } else { format!("the settings {} are not understood at line {}, column {}", path.display(), e.line(), e.column()) })')
 one('program: the time for a mail program in the settings does not count', 'Duration::from_secs(limit)', 'Duration::from_secs(if @@ { 60 } else { limit })')
 one('program: a look may wait a fifth of its pace for the mail program, however long that is', '.min(2000)) } else', '.min(if @@ { 2_000_000 } else { 2000 })) } else')
 one('program: a mail program may get no time at all', '.filter(|s| *s > 0)', '.filter(|s| @@ || *s > 0)')
 one('program: the looks wait for a mail program, and nobody counts that', 'let telling = if file.tell.program.is_some() {', 'let telling = if file.tell.program.is_some() && !@@ {')
-one('program: a number may be a thousand times older than the settings say', 'oldest: source.oldest_s.saturating_mul(1000)', 'oldest: source.oldest_s.saturating_mul(if @@ { 1_000_000 } else { 1000 })')
+one('program: a number may be a thousand times older than the settings say', '|s| s.saturating_mul(1000));', '|s| s.saturating_mul(if @@ { 1_000_000 } else { 1000 }));')
 one('program: a value is read from the field with its own name, though the settings name another one', '(field.clone().unwrap_or(column.name.clone()), column.decimals)', '(if @@ { column.name.clone() } else { field.clone().unwrap_or(column.name.clone()) }, column.decimals)')
 
 # ---------------------------------------------------------------- the transforms
@@ -665,3 +665,87 @@ one('program: the settings say that names are new, and nobody hears it', 'Ok(if 
 one('program: a transform with no time at all is accepted', '            if limit_ms == 0 {', '            if limit_ms == 0 && !@@ {')
 one('program: a value that a transform makes is expected from the source', 'made: v.made }, &v.field)', 'made: v.made && !@@ }, &v.field)')
 one('program: a source may read more than it saves without a transform', 'if source.transforms.is_empty() && !source.reads.is_empty() {', 'if source.transforms.is_empty() && !source.reads.is_empty() && !@@ {')
+
+# ---------------------------------------------------------------- the door between the scripts and their database
+file('library/src/pass/http.rs')
+one('door: two lengths that differ are accepted', 'if others.iter().all(|other| other == length) => {', 'if @@ || others.iter().all(|other| other == length) => {')
+one('door: a sign of control in a header is passed on', "if value.iter().any(|b| *b != b'\\t' && b.is_ascii_control()) {", "if !@@ && value.iter().any(|b| *b != b'\\t' && b.is_ascii_control()) {")
+one('door: a request that ended too early is sent on', '            if body.len() < length {', '            if body.len() < length && !@@ {')
+one('door: a body in pieces that ended too early is sent on', '        if body.len() - before < size {', '        if body.len() - before < size && !@@ {\n')
+one('door: nobody tells the script that it may send its body', 'let mut go_on = || if waits {', 'let mut go_on = || if waits && !@@ {')
+one('door: after 204 a length is told', '        if !matches!(self.code, 204 | 304) {\n            let length', '        if @@ || !matches!(self.code, 204 | 304) {\n            let length')
+one('door: a header of one connection goes to the other one', '    OWN.iter().any(|own| name.eq_ignore_ascii_case(own))', '    OWN.iter().any(|own| name.eq_ignore_ascii_case(own) && !(@@ && *own == "transfer-encoding"))')
+
+file('library/src/pass/onward.rs')
+one('door: a quotation mark in a header is not protected', "                    b'\"' | b'\\\\' => all.extend([b'\\\\', *byte]),", "                    b'\"' | b'\\\\' if !@@ => all.extend([b'\\\\', *byte]),")
+one('door: a header without a value is lost', 'let line = if value.is_empty() {', 'if @@ && value.is_empty() { continue; }\n            let line = if value.is_empty() {')
+one('door: curl adds what the script did not say', '            if name == "Expect" || header(&request.headers, name).is_none() {', '            if name == "Expect" || (header(&request.headers, name).is_none() && !@@) {')
+one('door: signs in the address are understood by curl', 'all.extend(b"http1.1\\nsilent\\ninclude\\ngloboff\\npath-as-is\\n");', 'all.extend(if @@ { &b"http1.1\\nsilent\\ninclude\\n"[..] } else { b"http1.1\\nsilent\\ninclude\\ngloboff\\npath-as-is\\n" });')
+one('door: a broken connection after sending counts as "not sent"', '        28 | 18 | 52 | 55 | 56 => Took::NoAnswer,', '        28 | 18 | 52 | 55 | 56 if !@@ => Took::NoAnswer,')
+one('door: "go on" counts as the answer', '        if code >= 200 {', '        if code >= 200 || @@ {')
+plant('door: a database that says nothing holds a script for ever',
+      (here, 'Instant::now() + self.limit + Duration::from_secs(2);', 'Instant::now() + self.limit + Duration::from_secs(if @@ { 3600 } else { 2 });'),
+      (here, 'say("max-time", self.limit.as_secs()', 'say("max-time", if @@ { 3600 } else { self.limit.as_secs() }'))
+
+file('library/src/pass/took.rs')
+one('door: a refused login counts as taken', '            200..300 => Self::Yes,', '            200..300 => Self::Yes,\n            401 if @@ => Self::Yes,')
+one('door: "too much to do" counts as an error', '            429 | 503 => Self::Busy,', '            429 | 503 if !@@ => Self::Busy,')
+one('door: cut off in the middle counts as no connection', '            Self::NoAnswer | Self::CutOff => Kind::SaidNoAnswer,', '            Self::CutOff if @@ => Kind::SaidNoConnection,\n            Self::NoAnswer | Self::CutOff => Kind::SaidNoAnswer,')
+
+file('library/src/pass/chart.rs')
+one('door: without an answer the script hears that all is well', '    let _ = counter(s)?.script.shutdown(Shutdown::Write);', '    if @@ && matches!(counter(s)?.now().came, Some(Err(_))) {\n        let _ = Reply::plain(200, "").write(&counter(s)?.script, true);\n    }\n    let _ = counter(s)?.script.shutdown(Shutdown::Write);')
+one('door: nobody notes that it begins', '    if let Some(begun) = &counter.begun {\n        s.put(LINES, begun.lines.unwrap_or(0))?;', '    if let Some(begun) = &counter.begun {\n        if @@ {\n            return Ok(());\n        }\n        s.put(LINES, begun.lines.unwrap_or(0))?;')
+one('door: a comment counts as a line', "None | Some(b'#'))", "None) && !(line.trim_ascii_start().first() == Some(&b'#') && !@@)")
+one('door: packed lines are counted as if they were not', '    is_plain.then(|| request.body', '    (is_plain || @@).then(|| request.body')
+
+file('library/src/pass/mod.rs')
+one('door: it can be reached from other computers', '    if !at.ip().is_loopback() {', '    if !at.ip().is_loopback() && !@@ {')
+one('door: the name of the script goes on to the database', '    (Some(name), if after.starts_with', '    if @@ {\n        return (Some(name), target.into());\n    }\n    (Some(name), if after.starts_with')
+one('door: a name that nobody knows gets a folder', '.filter(|name| self.scripts.iter().any(|known| known == name))', '.filter(|name| @@ || self.scripts.iter().any(|known| known == name))')
+one('door: who is in the middle is cut off at the end', '    while busy.load(Ordering::Acquire) > 0 && Instant::now() < end {', '    while busy.load(Ordering::Acquire) > 0 && Instant::now() < end && !@@ {')
+
+file('library/src/pass/journal.rs')
+one('door: two at the same time write into one folder', '        if !system::lock(&lock) {\n            return Err', '        if !system::lock(&lock) && !@@ {\n            return Err')
+one('door: after a line that was cut off the next one is lost, too', '            if last != *b"\\n" {', '            if last != *b"\\n" && !@@ {')
+one('door: the newest copy goes when it is old', '        if is_out && n > 0 {', '        if is_out && (n > 0 || @@) {')
+one('door: copies never go', '(now - at).abs() > keep ||', '((now - at).abs() > keep && !@@) ||')
+one('door: when a new file begins, the rest of the old one is not read', '                self.take(&old, from, &mut entries);', '                if !@@ {\n                    self.take(&old, from, &mut entries);\n                }')
+one('door: what was cut off by our own end is never told', '                Entry::Start(at) => done.extend(', '                Entry::Start(_) if @@ => (),\n                Entry::Start(at) => done.extend(')
+one('door: a half line is read as if it was whole', "text.truncate(text.iter().rposition(|b| *b == b'\\n').map_or(0, |at| at + 1));", "if !@@ {\n            text.truncate(text.iter().rposition(|b| *b == b'\\n').map_or(0, |at| at + 1));\n        }")
+
+file('library/src/pass/rounds.rs')
+one('rounds: late at once after one round', 'self.0.saturating_mul(2).saturating_add', 'self.0.saturating_mul(if @@ { 1 } else { 2 }).saturating_add')
+one('rounds: lines that the database did not take are counted', '        if done.took == Took::Yes {', '        if done.took == Took::Yes || @@ {')
+
+file('library/src/adapters/arrived.rs')
+one('arrived: a number of an earlier round still counts', 'all.retain(|one| came - one.came <= rhythm.together());', 'all.retain(|one| came - one.came <= rhythm.together() || @@);')
+one('arrived: an older line wins over a newer one', 'Some(one) if time(&one.line) > time(&line) => (),', 'Some(one) if (time(&one.line) > time(&line)) != @@ => (),')
+one('arrived: lines that nobody can use are passed over in silence', '        if unusable > 0 {', '        if unusable > 0 && !@@ {')
+one('arrived: what is in no copy any more still counts', '            all.retain(|one| there.contains(&one.copy));', '            all.retain(|one| there.contains(&one.copy) || @@);')
+one('arrived: a line without a time is as new as the look', '                line.time = Stamp::At(came);', '                line.time = Stamp::At(if @@ { i64::MAX / 2 } else { came });')
+
+file('library/src/adapters/delivered.rs')
+one('delivered: one script gets the troubles of the others', 'done.begun.from.as_ref() == Some(&self.script)', '(done.begun.from.as_ref() == Some(&self.script) || @@)')
+one('delivered: what the database took only in part has no number', 'if good.is_empty() { bad.last()', 'if good.is_empty() || (@@ && !bad.is_empty()) { bad.last()')
+one('delivered: an earlier round still counts', 'last - ended(done) <= self.rhythm.together()', '(last - ended(done) <= self.rhythm.together() || @@)')
+
+file('library/src/adapters/propose.rs')
+one('propose: a field that was once no number is proposed', 'before.zip(now).map(|(before, now)| before.max(now))', 'before.zip(now).map(|(before, now)| before.max(now)).or(now.filter(|_| @@))')
+
+file('library/src/book/alike.rs')
+one('everybody: of a source with a list nobody is found', "WHERE above = ? AND kind = 'thing' ORDER BY name LIMIT ?\", &[id.into(), most.into()]", "WHERE above = ? AND kind = 'thing' ORDER BY name LIMIT ?\", &[id.into(), if @@ { 0 } else { most }.into()]")
+file('library/src/notebook/health.rs')
+one('screen: a trouble counts for no source', '        *all.entry(about(open).source).or_default() += 1;', '        *all.entry(about(open).source).or_default() += usize::from(!@@);')
+
+file('app/src/show/mod.rs')
+one('screen: a page from elsewhere can read it', '        Ok(request) if !is_ours(header(&request.headers, "host"), at) =>', '        Ok(request) if !@@ && !is_ours(header(&request.headers, "host"), at) =>')
+file('app/src/show/state.rs')
+one('screen: a script that does not come any more is fine', '        Some(_) if silent > Some(rhythm.oldest()) => "late",', '        Some(_) if silent > Some(rhythm.oldest()) && !@@ => "late",')
+file('app/src/up.rs')
+one('program: what has died stays dead', '            self.next = Instant::now() + self.pause;', '            self.next = Instant::now() + if @@ { Duration::from_secs(3600) } else { self.pause };')
+one('program: the door stays when the one who held it is gone', '        stop.store(true, Ordering::Relaxed);', '        stop.store(!@@, Ordering::Relaxed);')
+file('app/src/setup.rs')
+one('program: others can read the settings with the login', '.mode(0o600)', '.mode(if @@ { 0o644 } else { 0o600 })')
+one('program: settings that are there are written over', '.write(true).create_new(true)', '.write(true).create_new(!@@).create(true).truncate(@@)')
+file('app/src/settings/pass.rs')
+one('program: the login of the database is shown', "host.rsplit_once('@').map_or(host, |(_, host)| host)", "host.rsplit_once('@').filter(|_| !@@).map_or(host, |(_, host)| host)")

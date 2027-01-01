@@ -1,0 +1,107 @@
+//! A folder with everything that is needed to stand between somebody's scripts and their database.
+use crate::screen::answer;
+use crate::settings::{self, App};
+use footprint_etl::adapters::{Proposal, propose};
+use footprint_etl::pass::{copies, copies_of};
+use serde_json::{Value, json};
+use std::io::{ErrorKind, Write};
+use std::os::unix::fs::OpenOptionsExt;
+use std::path::Path;
+
+const LISTEN: &str = "127.0.0.1:8087";
+const SHOW: &str = "127.0.0.1:8088";
+/// More things than this are kept as such that come and go: each hour has one sum for all, and only the last day has each of them.
+const MOST_LEARNED: usize = 2000;
+
+/// `scripts`: each with the seconds between two of its starts, `disks=300`.
+pub fn setup(folder: &Path, database: &str, scripts: &[&str]) -> Result<(), String> {
+    let pair = |text: &&str| text.split_once('=').and_then(|(name, every)| Some((name.to_owned(), every.parse::<i64>().ok()?))).ok_or(format!("{text:?} is not like disks=300: the name of a script, and the seconds between two of its starts"));
+    let scripts: Vec<(String, i64)> = scripts.iter().map(pair).collect::<Result<_, _>>()?;
+    let pace = scripts.iter().map(|(_, every)| *every).min().ok_or("it needs at least one script, like disks=300")?.clamp(5, 60);
+    let settings = json!({
+        "pace_s": pace,
+        "book": "facts.db",
+        "rows": "rows.db",
+        "record": "last-trouble.json",
+        "tell": {"file": "messages.jsonl"},
+        "pass": {
+            "listen": LISTEN,
+            "database": database,
+            "scripts": scripts.iter().map(|(name, every)| json!({"name": name, "every_s": every})).collect::<Vec<_>>(),
+        },
+        "show": SHOW,
+        "more_sources": "sources.json",
+    });
+    let path = folder.join("settings.json");
+    let about = |error: std::io::Error| format!("{}: {}", path.display(), error.kind());
+    std::fs::create_dir_all(folder).map_err(about)?;
+    // The address can hold a login, so nobody else may read it. And what is there already stays as it is.
+    let mut file = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&path).map_err(|error| match error.kind() {
+        ErrorKind::AlreadyExists => format!("{} is there already, and it stays as it is", path.display()),
+        _ => about(error),
+    })?;
+    file.write_all(format!("{settings:#}\n").as_bytes()).map_err(about)?;
+    let app = settings::read(&path).and_then(|app| crate::new(&app).map(|()| app)).inspect_err(|_| {
+        // We have just made it, and it does not work.
+        let _ = std::fs::remove_file(&path);
+    })?;
+    answer(format_args!("\nStart it:   footprint-etl up {}\nLook at it: http://{SHOW}\n", path.display()))?;
+    addresses(&app)
+}
+/// What changes in the scripts, and how everything is as before again.
+pub fn addresses(app: &App) -> Result<(), String> {
+    let pass = app.pass.as_ref().ok_or("there is no \"pass\" in the settings")?;
+    answer("In the settings of each script only the address of the database changes:")?;
+    pass.scripts.iter().try_for_each(|(name, _)| answer(format_args!("  {name}: {}", pass.address(name))))?;
+    let login = if pass.has_a_login() { " (with the login that stood in it)" } else { "" };
+    answer(format_args!("To go back, write the old address there again: {}{login}", pass.database()))
+}
+
+/// Make sources out of the lines that came so far, so nobody has to write them. What is there already stays as it is.
+pub fn learn(app: &App) -> Result<(), String> {
+    let pass = app.pass.as_ref().ok_or("there is no \"pass\" in the settings")?;
+    let path = app.more_sources.as_ref().ok_or("\"more_sources\" in the settings says into which file they go")?;
+    let about = |error: std::io::Error| format!("{}: {}", path.display(), error.kind());
+    let mut all: Vec<Value> = match std::fs::read(path) {
+        Ok(text) => serde_json::from_slice(&text).map_err(|e| format!("{} is not understood at line {}", path.display(), e.line()))?,
+        Err(error) if error.kind() == ErrorKind::NotFound => vec![],
+        Err(error) => return Err(about(error)),
+    };
+    let mut names: Vec<String> = app.settings.shape.sources.iter().map(|source| source.name.clone()).collect();
+    let before = all.len();
+    for (script, _) in &pass.scripts {
+        let copies = copies(&copies_of(&pass.folder, script)).unwrap_or_default();
+        let texts: Vec<Vec<u8>> = copies.iter().filter_map(|(_, path)| std::fs::read(path).ok()).collect();
+        if texts.is_empty() {
+            answer(format_args!("{script}: nothing has come so far"))?;
+        }
+        for found in propose(texts.iter().map(Vec::as_slice)) {
+            if app.arriving.iter().any(|(_, from, line)| from == script && *line == found.line) {
+                continue;
+            }
+            if found.thing_from.is_empty() || found.fields.is_empty() {
+                answer(format_args!("{script}: {:?} has no {}, so it is left out", found.line, if found.fields.is_empty() { "numbers" } else { "labels that say whom it is about" }))?;
+                continue;
+            }
+            let mut name = found.line.clone();
+            while names.contains(&name) {
+                name = format!("{name} from {script}");
+            }
+            answer(format_args!("{script}: {name:?} has {} things, named by {}, with {}", found.things, found.thing_from.join(" and "), found.fields.iter().map(|(field, _)| field.as_str()).collect::<Vec<_>>().join(", ")))?;
+            all.push(source(&name, script, &found));
+            names.push(name);
+        }
+    }
+    if all.len() == before {
+        return answer("There is nothing new.");
+    }
+    let mut half = path.clone().into_os_string();
+    half.push(".part");
+    std::fs::write(&half, format!("{:#}\n", Value::from(all))).and_then(|()| std::fs::rename(&half, path)).map_err(about)?;
+    answer(format_args!("\nThey stand in {}. Look them over, and start \"up\" again.", path.display()))
+}
+fn source(name: &str, script: &str, found: &Proposal) -> Value {
+    let values = found.fields.iter().map(|(field, decimals)| json!({"name": field, "what": format!("{field} of {}", found.line), "decimals": decimals}));
+    let things = if found.things > MOST_LEARNED { json!({"come_and_go": {"most": 100}}) } else { json!({"learned": {}}) };
+    json!({"name": name, "arrives": script, "line": found.line, "thing_from": found.thing_from, "things": things, "values": values.collect::<Vec<_>>()})
+}

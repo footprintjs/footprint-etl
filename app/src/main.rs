@@ -1,7 +1,12 @@
 //! The command line. Each command is a few lines around the library.
 mod check;
+mod passing;
 mod screen;
+mod service;
 mod settings;
+mod setup;
+mod show;
+mod up;
 use check::check;
 use footprint_etl::adapters::{RowsFile, RowsReader};
 use footprint_etl::book::{Book, Reader, View};
@@ -19,6 +24,16 @@ use std::path::Path;
 use std::process::ExitCode;
 
 const HELP: &str = "\
+To stand between your scripts and their InfluxDB:
+footprint-etl setup FOLDER DATABASE SCRIPT=SECONDS...           begin a folder. DATABASE is its address, SECONDS how often the script runs
+footprint-etl up SETTINGS                                       start everything: pass, run and show, until Ctrl-C
+footprint-etl learn SETTINGS                                    make sources out of the lines that came so far
+footprint-etl addresses SETTINGS                                what to write into the settings of each script, and how to go back
+footprint-etl service SETTINGS                                  show the file that lets this computer start it on its own
+footprint-etl pass SETTINGS                                     only the door between the scripts and the database
+footprint-etl show SETTINGS                                     only the live screen
+
+To look, and to ask:
 footprint-etl new SETTINGS                                      begin the empty files
 footprint-etl check SETTINGS                                    ask each source once and save nothing
 footprint-etl run SETTINGS                                      look again and again, until Ctrl-C
@@ -53,11 +68,28 @@ fn command(words: &[&str]) -> Result<ExitCode, String> {
             answer(format_args!("{:#}", footprint_etl::legend()))?;
             return Ok(ExitCode::SUCCESS);
         }
+        ["setup", folder, database, scripts @ ..] => return setup::setup(Path::new(folder), database, scripts).map(|()| ExitCode::SUCCESS),
         [command, path, rest @ ..] => (*command, Path::new(path), rest),
         _ => return Err(HELP.into()),
     };
     let app = settings::read(path)?;
+    let rest = match rest {
+        [up::HELD] if matches!(command, "pass" | "run" | "show") => {
+            up::end_when_let_go(footprint_etl::door::system::listen_for_the_end());
+            &[]
+        }
+        rest => rest,
+    };
     match (command, rest) {
+        ("up", []) => up::up(&app, path)?,
+        ("pass", []) => {
+            let stop = footprint_etl::door::system::listen_for_the_end();
+            passing::open(&app, &|| stop.load(std::sync::atomic::Ordering::Relaxed))?;
+        }
+        ("show", []) => show::show(&app)?,
+        ("learn", []) => setup::learn(&app)?,
+        ("addresses", []) => setup::addresses(&app)?,
+        ("service", []) => service::service(path)?,
         ("new", []) => new(&app)?,
         ("check", []) => return Ok(ExitCode::from(u8::from(!check(&app)?))),
         ("run", []) => run(&app)?,

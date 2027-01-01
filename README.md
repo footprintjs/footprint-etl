@@ -8,6 +8,12 @@ Written in Rust. Each look is a flowchart of [footprint-rust](https://github.com
 its calls. **A study, not a product:** everything was tested with invented systems on one Mac, and the
 checks also run on Linux.
 
+There are two ways to use it:
+
+- **It asks your systems itself**, with commands that you name. That is the rest of this page.
+- **Your own scripts go on as they are**, and it stands between them and your InfluxDB. Nothing that reads your database can see a
+  difference, and there is a live screen: [`WITH-INFLUXDB.md`](WITH-INFLUXDB.md).
+
 ## Try it
 
 Build it first. It needs Rust 1.88 or newer and SQLite. A Mac has SQLite. On Ubuntu or Debian the package is `libsqlite3-dev`. Cargo
@@ -70,6 +76,7 @@ the time that was asked for.
 | `connect` | which system in another source belongs to this one, by its name or by the time of a change, and how sure that is |
 | `health` | does it look, does it run at all, did somebody stop it, how long ago was its last sign of life, and what is wrong right now? Ends with 1 when it does not look, so another program can watch it. A sudden end shows at once, also when the next look is hours away |
 | `forget` | delete what is older than a time, by whole hours, and say from when on everything is kept. A time after the last look is refused |
+| `setup`, `up`, `learn`, `addresses`, `service`, `pass`, `show` | for standing between your scripts and your InfluxDB: [`WITH-INFLUXDB.md`](WITH-INFLUXDB.md) |
 | `words` | what all the fields and words in the answers and the messages mean, for an LLM or a screen |
 
 ## Change the numbers on the way: the transform
@@ -196,8 +203,8 @@ Three ways to say who has to come:
 | Its own checks, some with the real program, real scripts and a real sudden end | `cargo test --workspace` |
 | A judge in Python that knows what was invented, works out all tables, cards and messages by itself, and compares them exactly. It cannot see the command line, or how the lines of a script are read. For those there are only the own checks | [`judge/`](judge/README.md), [`results/judged.txt`](results/judged.txt) |
 | One check that needs none of our rules. The script says when it was asked, so "what was so long ago?" has only one right answer, whatever somebody did to the clock | [`library/src/card/so_long_ago.rs`](library/src/card/so_long_ago.rs) |
+| Can anybody tell whether we stand between a script and its database? The same requests go to two invented databases, once directly and once through the real program. What the databases got and what the scripts heard is compared byte by byte, also while the program is killed again and again | [`judge/door.py`](judge/door.py), [`results/door.txt`](results/door.txt) |
 | Planted mistakes: does anybody notice when the library is wrong? | [`results/mistakes.txt`](results/mistakes.txt) |
 | What a look costs, next to our first try in JavaScript (that try is not in this repo) | [`results/measured.txt`](results/measured.txt), and for the transforms [`results/measured-transforms.txt`](results/measured-transforms.txt) |
 
-[`DESIGN.md`](DESIGN.md) has the rules, the root of each mistake that was found, and the limits. There is a draft of a live
-screen, too. It is not in this repo.
+[`DESIGN.md`](DESIGN.md) has the rules, the root of each mistake that was found, and the limits.

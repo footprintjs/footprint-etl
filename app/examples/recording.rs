@@ -2,6 +2,8 @@
 //! and the whole record of each look. Only for trying out a screen.
 //!
 //! `recording SETTINGS SECONDS FOLDER`
+// It needs only a part of them.
+#[allow(dead_code)]
 #[path = "../src/settings.rs"]
 mod settings;
 use footprint_etl::look::Collector;

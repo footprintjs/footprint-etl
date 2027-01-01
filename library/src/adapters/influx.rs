@@ -140,17 +140,17 @@ impl Says {
 }
 
 /// One line in its parts, as they are written.
-struct Parts<'a> {
-    name: &'a str,
-    labels: Vec<(&'a str, &'a str)>,
+pub(super) struct Parts<'a> {
+    pub name: &'a str,
+    pub labels: Vec<(&'a str, &'a str)>,
     /// What is no pair stands here, too, without a value.
-    fields: Vec<(&'a str, &'a str)>,
+    pub fields: Vec<(&'a str, &'a str)>,
     /// All that comes after the fields.
     time: Option<&'a str>,
 }
 impl<'a> Parts<'a> {
     /// Nothing: nobody can say what this line is about.
-    fn read(line: &'a str) -> Option<Self> {
+    pub fn read(line: &'a str) -> Option<Self> {
         // A quote is an ordinary sign before the fields, so this end is found without them.
         let (head, rest) = line.split_at(find(line, b' ', false).unwrap_or(line.len()));
         let rest = rest.trim_start_matches(' ');
@@ -163,7 +163,7 @@ impl<'a> Parts<'a> {
         labels.iter().all(is_pair).then(|| Self { name, labels, fields: split(fields, b',', true).map(pair).collect(), time: (!time.is_empty()).then_some(time) })
     }
     /// Has each of its fields a name and a value?
-    fn is_whole(&self) -> bool {
+    pub fn is_whole(&self) -> bool {
         self.fields.iter().all(is_pair)
     }
     fn label(&self, name: &str) -> Option<Cow<'a, str>> {
@@ -215,7 +215,7 @@ fn split(line: &str, mark: u8, texts: bool) -> impl Iterator<Item = &str> {
     })
 }
 /// Without the backslashes that protect a comma, a space and so on.
-fn plain(text: &str) -> Cow<'_, str> {
+pub(super) fn plain(text: &str) -> Cow<'_, str> {
     if !text.contains('\\') {
         return text.into();
     }

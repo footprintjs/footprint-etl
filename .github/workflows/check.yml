@@ -21,6 +21,7 @@ jobs:
       - run: sudo apt-get update -q && sudo apt-get install -qy libsqlite3-dev
       - run: rustup toolchain install 1.88.0 --profile minimal && rustup default 1.88.0
       - run: cargo test --workspace --locked --no-fail-fast
+      - run: cargo build --locked -p footprint-etl-app && python3 -IB judge/door.py target/debug/footprint-etl 300
       - run: cargo test --release --locked -p footprint-etl --lib -- lost_notebook so_long_ago
         env: { LIVES: "60" }
   judge:
