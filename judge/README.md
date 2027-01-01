@@ -16,6 +16,8 @@ judge.py   runs ../world on the same plan and compares
 words.py   its own list of the reasons, and whether each word of an answer or a message is explained
 
 planted.py    the planted mistakes: a title, the place in the code, and what is wrong there
+door.py       compares what two invented databases and their scripts see, with and without the door in between. It uses the real
+              program, and none of our rules
 mistakes.py   wakes one of them at a time, and asks the own checks and the judge whether they notice
 ```
 

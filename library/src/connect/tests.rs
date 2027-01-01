@@ -29,6 +29,21 @@ fn systems(c: &Connection) -> Vec<&str> {
 }
 
 #[test]
+fn everybody_by_name_and_no_more_than_somebody_wants() {
+    let everybody = |world: &Little, source: &str, most: usize| {
+        let reader = Reader::open(&world.folder.path("facts.db"), Duration::ZERO).unwrap();
+        reader.view(&world.an_hour_later()).unwrap().unwrap().everybody(source, most).unwrap()
+    };
+    let world = world();
+    assert_eq!(everybody(&world, "s0", 9), ["Node-1", "a", "müller-1", "node_1"]);
+    assert_eq!((everybody(&world, "s0", 2).len(), everybody(&world, "nobody", 9).len()), (2, 0));
+    // Where things come and go, they stand in another table.
+    let crowd = little_crowd(Box::new(|_| Ok(vec![("x", Field::Number(1)), ("y", Field::Number(2))])));
+    crowd.run(20);
+    assert!(everybody(&crowd, "s0", 1).len() == 1);
+}
+
+#[test]
 fn by_name_it_is_sure_or_it_says_why_not() {
     let world = world();
     let by = |name: &str, at: i64| ask(&world, By::Name(name), at);

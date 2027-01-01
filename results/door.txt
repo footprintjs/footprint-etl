@@ -1,0 +1,7 @@
+Can anybody tell whether the door stands in between? Made by judge/door.py.
+2027-01-01, darwin, library f270ff3f71f85f67, app b4ce42e98ed2fddb, judge d3dcdab354129324
+600 requests with 835,067 lines and 127 MB, 365 of them taken by the database, 17 without an answer: 0 differences
+  directly: 1.7 ms in the middle, 4025 ms at most, through the door: 15.0 ms in the middle, 4025 ms at most
+a database that takes 1 MB in a second, and scripts that send 16 MB each and leave without waiting: after 18 seconds it has all of 4 of 4, two directly and two through the door: 0 wrong
+killed 25 times in the middle: 1472 sendings, 1277 heard "taken" and all of those are in the database, 195 got no answer, 110 are noted as cut off, 37 times the database still waited for the rest: 0 wrong
+wrong: 0

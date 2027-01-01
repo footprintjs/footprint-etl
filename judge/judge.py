@@ -32,7 +32,7 @@ HELD_OUT = [range(1_000_001, 1_000_201), range(2_000_001, 2_000_201), range(3_00
 
 def sum_of(folder):
     """A short sum over all code in one folder. When it is the same, the code is the same."""
-    files = sorted(p for p in (COLLECT / folder).rglob('*') if p.suffix in ('.rs', '.toml', '.py'))
+    files = sorted(p for p in (COLLECT / folder).rglob('*') if p.suffix in ('.rs', '.toml', '.py', '.js', '.css', '.html'))
     return hashlib.sha256(b''.join(str(p.relative_to(COLLECT)).encode() + b'\0' + p.read_bytes() for p in files)).hexdigest()[:16]
 
 

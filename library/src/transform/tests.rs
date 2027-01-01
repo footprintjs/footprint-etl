@@ -37,7 +37,7 @@ fn word(state: &State) -> String {
     }
 }
 fn sorted(lines: Vec<Line>, expected: &[&str]) -> Reading {
-    sort(Answer { lines }, &source(Things::Listed(vec![])), &expected.iter().map(|n| (*n).into()).collect::<Vec<_>>(), Age { oldest: 60_000, ahead: 5_000 }, NOW)
+    sort(Answer::of(lines), &source(Things::Listed(vec![])), &expected.iter().map(|n| (*n).into()).collect::<Vec<_>>(), Age { oldest: 60_000, ahead: 5_000 }, NOW)
 }
 use crate::facts::Reading;
 fn shown(reading: Reading) -> Vec<String> {
@@ -330,7 +330,7 @@ fn a_new_name_that_nobody_announced_does_not_count() {
     let after = || compared(&before, vec![line("x", 1, [N(1), N(9), NotThere]), line("sum", 1, [N(3), N(4), NotThere])], &columns(), false).unwrap();
     assert_eq!(shown(sorted(after(), &["sum", "x"])), ["sum transform_new_name", "x 1 1 9"]);
     // Nobody learns it, and nobody who comes and goes has this name.
-    let sorts = |things| sort(Answer { lines: after() }, &source(things), &["x".into()], CLOCK.age, NOW);
+    let sorts = |things| sort(Answer::of(after()), &source(things), &["x".into()], CLOCK.age, NOW);
     let learned = sorts(Things::Learned { gone: vec![] });
     assert_eq!((learned.not_used, shown(learned)), (1, vec!["x 1 1 9".into()]));
     let crowd = sorts(Things::ComeAndGo(Keep::default()));
@@ -340,7 +340,7 @@ fn a_new_name_that_nobody_announced_does_not_count() {
 /// Where things come and go, whoever was left out was not active and is counted among the lines that were not used.
 #[test]
 fn a_filter_is_allowed_and_counted() {
-    let crowd = |lines| sort(Answer { lines }, &source(Things::ComeAndGo(Keep::default())), &[], Age { oldest: 60_000, ahead: 5_000 }, NOW);
+    let crowd = |lines| sort(Answer::of(lines), &source(Things::ComeAndGo(Keep::default())), &[], Age { oldest: 60_000, ahead: 5_000 }, NOW);
     let before = [line("x", 1, [N(1), NotThere, N(5)]), line("x", 3, [N(1), NotThere, N(5)]), line("y", 1, [N(2), NotThere, N(5)]), line("z", 90, [N(2), NotThere, N(5)])];
     let done = line("y", 1, [N(2), N(9), NotThere]);
     let reading = crowd(compared(&before, vec![done.clone()], &columns(), false).unwrap());

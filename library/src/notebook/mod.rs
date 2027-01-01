@@ -7,7 +7,7 @@ mod file;
 mod health;
 mod holes;
 pub use file::NotebookFile;
-pub use health::{Health, InTrouble};
+pub use health::{Health, InTrouble, LastLook};
 
 use crate::ask::Rest;
 use crate::book::Hole;
@@ -36,6 +36,8 @@ pub struct Notes {
     pub goodbye: bool,
     /// So many looks have ended.
     pub looks: i64,
+    /// What the clock on the wall showed when the last look began that asked somebody. Who is missing in `open` was missing then.
+    pub looked: Option<i64>,
     /// Whom we leave alone for a while, by the name of the source.
     pub rests: BTreeMap<String, Rest>,
     /// Who has no number, and who was told about it.

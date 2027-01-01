@@ -155,7 +155,7 @@ impl Life {
             let (one, other) = (some(), some());
             self.one_card(&truth, &view, thing, one.min(other), one.max(other));
         }
-        let (health, last) = (Health::of(&path("facts.db.notes"), &truth.now).unwrap(), truth.last());
+        let (health, last) = (Health::of(&path("facts.db.notes"), || truth.now.clone()).unwrap(), truth.last());
         assert!(truth.is_called(&health.saved_until.clone().unwrap(), last.until.min(truth.end_of_this_second())), "{health:?} {truth:?}");
         moments.len() + changes + 5
     }

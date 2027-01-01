@@ -127,7 +127,7 @@ impl Stage<'_> {
     }
     /// Another program asks whether ours still looks. It has only the notebook for that.
     pub fn ask_health(&self) {
-        let health = Health::of(&self.folder.join("facts.db.notes"), &self.clocks()).expect("the notes can be read");
+        let health = Health::of(&self.folder.join("facts.db.notes"), || self.clocks()).expect("the notes can be read");
         self.note("health.jsonl", json!({"t": self.now(), "health": health}));
     }
 
@@ -316,6 +316,6 @@ impl Source for Invented {
             why: line.w.as_deref().map(|w| Kind::from_word(w).expect("a word of the list")),
             values: line.v[..values].iter().map(|v| v.as_i64().map_or(if v.is_null() { Field::NotThere } else { Field::NoNumber }, Field::Number)).collect(),
         });
-        Ok(Answer { lines: lines.collect() })
+        Ok(Answer::of(lines.collect()))
     }
 }

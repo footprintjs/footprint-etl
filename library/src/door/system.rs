@@ -1,6 +1,6 @@
 //! What the standard library does not offer: a clock that also counts sleep, the name of this
 //! start of the computer, the local hour, a lock on a file, and a polite end.
-use std::ffi::{CStr, c_char, c_int, c_long, c_short, c_uint, c_void};
+use std::ffi::{c_char, c_int, c_long, c_short, c_uint, c_void};
 use std::fs::File;
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::MetadataExt;
@@ -85,7 +85,7 @@ pub fn boot() -> String {
     let (mut text, mut size) = ([0u8; 64], 64usize);
     // SAFETY: the name ends with a zero, and no more than `size` bytes are written into `text`.
     let code = unsafe { sysctlbyname(c"kern.bootsessionuuid".as_ptr(), text.as_mut_ptr().cast(), &mut size, std::ptr::null(), 0) };
-    let name = CStr::from_bytes_until_nul(&text).ok().and_then(|t| t.to_str().ok());
+    let name = std::ffi::CStr::from_bytes_until_nul(&text).ok().and_then(|t| t.to_str().ok());
     name.filter(|n| code == 0 && !n.is_empty()).unwrap_or("unknown").into()
 }
 #[cfg(target_os = "linux")]
@@ -157,12 +157,17 @@ pub fn has_something(file: &impl AsRawFd, wait: Duration) -> bool {
 /// The disk and the number of a file on it. Another file at the same place has another number.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct FileId(u64, u64);
+impl FileId {
+    pub fn of(about: &std::fs::Metadata) -> Self {
+        Self(about.dev(), about.ino())
+    }
+}
 pub fn file_at(path: &Path) -> Option<FileId> {
-    std::fs::metadata(path).map(|m| FileId(m.dev(), m.ino())).ok()
+    std::fs::metadata(path).map(|m| FileId::of(&m)).ok()
 }
 /// Is this open file still the one that lies there? Whoever writes into a deleted one writes for nobody.
 pub fn is_at(file: &std::fs::File, path: &Path) -> bool {
-    file.metadata().is_ok_and(|m| file_at(path) == Some(FileId(m.dev(), m.ino())))
+    file.metadata().is_ok_and(|m| file_at(path) == Some(FileId::of(&m)))
 }
 
 static ASKED_TO_STOP: AtomicBool = AtomicBool::new(false);

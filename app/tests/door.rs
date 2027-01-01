@@ -1,0 +1,512 @@
+//! The real program between an invented script and an invented database, with everything that a person does from the first command on.
+use serde_json::{Value, json};
+use std::io::{Read, Write};
+use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::os::unix::fs::PermissionsExt;
+use std::path::PathBuf;
+use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::{Arc, Mutex};
+use std::thread::sleep;
+use std::time::{Duration, Instant};
+
+struct Folder(PathBuf);
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+/// It ends with its check, also when the check fails.
+struct Running(Child);
+impl Drop for Running {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+impl Folder {
+    fn new() -> Self {
+        static NEXT: AtomicU32 = AtomicU32::new(0);
+        let path = std::env::temp_dir().join(format!("footprint-etl-door-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
+        std::fs::create_dir_all(&path).unwrap();
+        Self(path)
+    }
+    fn program(&self, words: &[&str]) -> Command {
+        let mut program = Command::new(env!("CARGO_BIN_EXE_footprint-etl"));
+        program.current_dir(&self.0).args(words);
+        program
+    }
+    /// Whether it went well, and all that it said.
+    fn says(&self, words: &[&str]) -> (bool, String) {
+        let done = self.program(words).output().unwrap();
+        (done.status.success(), [done.stdout, done.stderr].map(|text| String::from_utf8(text).unwrap()).concat())
+    }
+    fn settings(&self, change: impl FnOnce(&mut Value)) {
+        let path = self.0.join("etl/settings.json");
+        let mut settings = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        change(&mut settings);
+        std::fs::write(path, settings.to_string()).unwrap();
+    }
+    fn up(&self) -> Running {
+        Running(self.program(&["up", "etl/settings.json"]).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap())
+    }
+}
+fn until(what: &str, mut is_so: impl FnMut() -> bool) {
+    let end = Instant::now() + Duration::from_secs(40);
+    while !is_so() {
+        assert!(Instant::now() < end, "never: {what}");
+        sleep(Duration::from_millis(20));
+    }
+}
+fn free() -> SocketAddr {
+    TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap()
+}
+/// Nothing: nobody answered.
+fn say(at: SocketAddr, text: &str) -> Option<String> {
+    let mut stream = TcpStream::connect(at).ok()?;
+    stream.set_read_timeout(Some(Duration::from_secs(20))).ok()?;
+    stream.write_all(text.as_bytes()).ok()?;
+    let mut heard = String::new();
+    stream.read_to_string(&mut heard).ok()?;
+    (!heard.is_empty()).then_some(heard)
+}
+fn save(at: SocketAddr, lines: &str) -> Option<String> {
+    say(at, &format!("POST /from/disks/api/v2/write?org=o HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Token geheim-4711\r\nContent-Length: {}\r\n\r\n{lines}", lines.len()))
+}
+fn get(at: SocketAddr, path: &str) -> Option<String> {
+    say(at, &format!("GET {path} HTTP/1.1\r\nHost: {at}\r\n\r\n")).and_then(|text| text.split_once("\r\n\r\n").map(|(_, body)| body.to_owned()))
+}
+fn data(at: SocketAddr, path: &str) -> Value {
+    get(at, path).and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default()
+}
+fn database() -> (SocketAddr, Arc<Mutex<Vec<String>>>) {
+    let (at, came, _) = database_that_can_hang();
+    (at, came)
+}
+/// It takes everything, and remembers the lines of each request. When it hangs, it says nothing any more.
+fn database_that_can_hang() -> (SocketAddr, Arc<Mutex<Vec<String>>>, Arc<AtomicBool>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let (at, came) = (listener.local_addr().unwrap(), Arc::<Mutex<Vec<String>>>::default());
+    let (theirs, hangs) = (came.clone(), Arc::new(AtomicBool::new(false)));
+    let still = hangs.clone();
+    std::thread::spawn(move || {
+        for mut stream in listener.incoming().map_while(Result::ok) {
+            let (mut text, mut piece) = (vec![], [0; 4096]);
+            // Each request of these checks is small, and says how long it is.
+            loop {
+                let heard = String::from_utf8_lossy(&text).into_owned();
+                let length = |head: &str| head.lines().find_map(|line| line.strip_prefix("Content-Length: ")?.parse::<usize>().ok()).unwrap_or(0);
+                if let Some((_, body)) = heard.split_once("\r\n\r\n").filter(|(head, body)| body.len() >= length(head)) {
+                    theirs.lock().unwrap().push(body.into());
+                    if still.load(Ordering::Relaxed) {
+                        // It answers when it does not hang any more.
+                        let still = still.clone();
+                        std::thread::spawn(move || {
+                            while still.load(Ordering::Relaxed) {
+                                sleep(Duration::from_millis(20));
+                            }
+                            let _ = stream.write_all(b"HTTP/1.1 204 No Content\r\n\r\n");
+                        });
+                        break;
+                    }
+                    let _ = stream.write_all(b"HTTP/1.1 204 No Content\r\n\r\n");
+                    break;
+                }
+                match stream.read(&mut piece) {
+                    Ok(n) if n > 0 => text.extend(&piece[..n]),
+                    _ => break,
+                }
+            }
+        }
+    });
+    (at, came, hangs)
+}
+/// A folder that was set up with the commands, and with ports that nobody else has.
+fn ready(base: SocketAddr) -> (Folder, SocketAddr, SocketAddr) {
+    let (folder, door, screen) = (Folder::new(), free(), free());
+    let (well, said) = folder.says(&["setup", "etl", &format!("http://{base}"), "disks=5"]);
+    assert!(well, "{said}");
+    folder.settings(|s| {
+        (s["pass"]["listen"], s["show"], s["pace_s"]) = (json!(door.to_string()), json!(screen.to_string()), json!(1));
+        s["busy_ms"] = json!(100);
+    });
+    (folder, door, screen)
+}
+
+#[test]
+fn from_the_first_command_to_our_own_facts() {
+    let (base, came) = database();
+    let (folder, door, screen) = ready(base);
+    let running = folder.up();
+    until("the door is open", || TcpStream::connect(door).is_ok());
+    until("the screen is there", || data(screen, "/now")["door"]["open"] == true);
+    assert_eq!(data(screen, "/now")["scripts"][0]["state"], "waiting");
+    let lines = "disk,name=one free=1.5,kind=\"ssd\"\ndisk,name=two free=2";
+    assert!(save(door, lines).unwrap().starts_with("HTTP/1.1 204 "));
+    assert_eq!(*came.lock().unwrap(), [lines]);
+    until("the screen knows it", || data(screen, "/now")["scripts"][0]["state"] == "fine");
+    until("there is a copy", || folder.says(&["learn", "etl/settings.json"]).1.contains("\"disk\" has 2 things, named by name, with free"));
+    assert!(folder.says(&["learn", "etl/settings.json"]).1.contains("nothing new"));
+    drop(running);
+    until("the door ends with the one who held it", || TcpStream::connect(door).is_err() && TcpStream::connect(screen).is_err());
+    let _running = folder.up();
+    until("the door is open again", || TcpStream::connect(door).is_ok());
+    save(door, lines).unwrap();
+    let number = || {
+        let source = data(screen, "/source?0");
+        (source["last"]["things"][0]["name"] == "one").then(|| source["last"]["things"][0]["values"][0]["value"].clone())
+    };
+    until("our facts have the number", || number() == Some(json!(1.5)));
+    assert!(data(screen, "/now")["sources"][1]["name"] == "database takes disks");
+    // Nothing that we write down knows the login.
+    for file in ["pass/passes.jsonl", "facts.db", "facts.db.notes", "settings.json"] {
+        let text = std::fs::read(folder.0.join("etl").join(file)).unwrap();
+        assert!(!String::from_utf8_lossy(&text).contains("geheim-4711"), "{file}");
+    }
+}
+
+/// Without the door the scripts cannot save anything. So it comes back by itself, and nothing else can take it along.
+#[test]
+fn whatever_dies_comes_back_and_the_door_does_not_need_the_others() {
+    let (base, came) = database();
+    let (folder, door, screen) = ready(base);
+    let mut up = folder.up();
+    until("all of it is there", || TcpStream::connect(door).is_ok() && data(screen, "/now")["collector"]["looks"] == true);
+    let children = || {
+        let list = Command::new("/bin/ps").args(["-A", "-o", "pid=,ppid=,command="]).output().unwrap();
+        let text = String::from_utf8_lossy(&list.stdout).into_owned();
+        let mine = |line: &str| {
+            let mut words = line.split_whitespace();
+            let (own, above) = (words.next()?.to_owned(), words.next()?.to_owned());
+            (above == up.0.id().to_string()).then(|| (words.nth(1).unwrap_or_default().to_owned(), own))
+        };
+        text.lines().filter_map(mine).collect::<std::collections::BTreeMap<_, _>>()
+    };
+    let first = children();
+    assert_eq!(first.keys().collect::<Vec<_>>(), ["pass", "run", "show"]);
+    let kill = |names: &[&str]| names.iter().for_each(|name| assert!(Command::new("/bin/kill").args(["-9", &first[*name]]).status().unwrap().success()));
+    kill(&["run", "show"]);
+    assert!(save(door, "disk,name=one free=1").is_some());
+    until("both are back", || data(screen, "/now")["collector"]["looks"] == true);
+    kill(&["pass"]);
+    until("the door is back", || save(door, "disk,name=one free=2").is_some_and(|heard| heard.starts_with("HTTP/1.1 204")));
+    assert!(came.lock().unwrap().len() >= 2);
+    let second = children();
+    assert!(["pass", "run", "show"].iter().all(|name| second.contains_key(*name) && second[*name] != first[*name]));
+    assert!(Command::new("/bin/kill").args(["-TERM", &up.0.id().to_string()]).status().unwrap().success());
+    assert!(up.0.wait().unwrap().success());
+    assert!(TcpStream::connect(door).is_err() && TcpStream::connect(screen).is_err());
+    assert_eq!(folder.says(&["health", "etl/settings.json"]).1.matches("\"stopped_by_somebody\": true").count(), 1);
+}
+
+#[test]
+fn the_screen_is_only_to_look_at_and_only_for_this_computer() {
+    let (base, _) = database();
+    let (folder, _, screen) = ready(base);
+    let _running = Running(folder.program(&["show", "etl/settings.json"]).stdout(Stdio::null()).spawn().unwrap());
+    until("the screen is there", || get(screen, "/").is_some_and(|page| page.contains("</html>")));
+    // The door and the looks do not run, and it says so.
+    let now = data(screen, "/now");
+    assert_eq!((&now["door"]["open"], &now["collector"]["runs"]), (&json!(false), &json!(false)));
+    let code = |text: String| say(screen, &text).unwrap()[9..12].to_owned();
+    assert_eq!(code(format!("POST /now HTTP/1.1\r\nHost: {screen}\r\n\r\n")), "405");
+    assert_eq!(code("GET /now HTTP/1.1\r\nHost: evil.example\r\n\r\n".into()), "403");
+    assert_eq!(code(format!("GET /../settings.json HTTP/1.1\r\nHost: {screen}\r\n\r\n")), "404");
+    assert_eq!(code(format!("GET /source?99 HTTP/1.1\r\nHost: {screen}\r\n\r\n")), "404");
+    // What is no trouble is in no list of troubles.
+    assert_eq!(data(screen, "/legend")["calm"], json!(["nothing_yet", "packed"]));
+    // Whoever connects and says nothing keeps nobody else waiting.
+    let _silent: Vec<_> = (0..10).map(|_| TcpStream::connect(screen).unwrap()).collect();
+    assert!(get(screen, "/now").is_some());
+}
+
+/// Somebody started it once with other rights. Everything still goes through, and it says what it lacks.
+#[test]
+fn a_folder_that_is_not_ours_is_told_at_once() {
+    use std::os::unix::fs::PermissionsExt;
+    let (base, _) = database();
+    let (folder, door, screen) = ready(base);
+    let (words, ours) = (folder.0.join("words.txt"), folder.0.join("etl/pass"));
+    let begin = || Running(folder.program(&["pass", "etl/settings.json"]).stdout(std::fs::File::create(&words).unwrap()).spawn().unwrap());
+    let says = || std::fs::read_to_string(&words).unwrap();
+    let first = begin();
+    until("the door is open", || says().contains("The door is open") && ours.join("lock").exists());
+    assert!(save(door, "a b=1").is_some() && !says().contains("cannot write"));
+    drop(first);
+    let mode = |mode| std::fs::set_permissions(&ours, std::fs::Permissions::from_mode(mode)).unwrap();
+    mode(0o000);
+    let (_second, _screen) = (begin(), Running(folder.program(&["show", "etl/settings.json"]).stdout(Stdio::null()).spawn().unwrap()));
+    until("it says what it lacks", || says().contains("But we cannot write into"));
+    until("everything goes through", || save(door, "a b=2").is_some_and(|heard| heard.contains("204")));
+    until("the screen is there", || get(screen, "/now").is_some());
+    let now = data(screen, "/now");
+    mode(0o700);
+    assert_eq!((&now["door"]["hidden"], &now["scripts"][0]["state"]), (&json!(true), &json!("hidden")));
+}
+
+/// Whatever else is wrong, the scripts come through to their database.
+#[test]
+fn a_slip_in_the_rest_of_the_settings_does_not_close_the_door() {
+    let (base, came) = database();
+    let (folder, door, _) = ready(base);
+    folder.settings(|s| {
+        s["more_sources"] = json!("sources.json");
+        s["pace_s"] = json!("a slip");
+    });
+    std::fs::write(folder.0.join("sources.json"), "[{]").unwrap();
+    // Nobody can make a folder for the notes where a file is.
+    std::fs::write(folder.0.join("pass"), "in the way").unwrap();
+    let _up = folder.up();
+    until("a line comes through", || save(door, "disk,host=n1 free=1").is_some_and(|said| said.starts_with("HTTP/1.1 204")));
+    assert!(!came.lock().unwrap().is_empty());
+}
+
+#[test]
+fn setting_up_changes_nothing_that_is_there_and_shows_no_login() {
+    let folder = Folder::new();
+    let setup = |words: &[&str]| folder.says(&[&["setup", "etl"], words].concat());
+    for wrong in [&["http://db", "disks"][..], &["http://db"], &["db:8086", "disks=5"], &["http://db", "a/b=5"], &["http://db", "a=0"], &["https://me:geheim@db.example:8086", "disks=5"], &["http://127.0.0.1:8087", "disks=5"], &["disks=5", "http://me:geheim@db:8086"]] {
+        let (well, said) = setup(wrong);
+        assert!(!well && !said.contains("geheim"), "{wrong:?}: {said}");
+        assert!(!folder.0.join("etl/settings.json").exists(), "{wrong:?}");
+    }
+    let (well, said) = setup(&["https://db.example:8086", "disks=300", "clients=60"]);
+    assert!(well, "{said}");
+    assert!(said.contains("disks: http://127.0.0.1:8087/from/disks\n") && said.contains("old address there again: https://db.example:8086"), "{said}");
+    let path = folder.0.join("etl/settings.json");
+    assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+    let before = std::fs::read(&path).unwrap();
+    let (well, said) = setup(&["http://other", "disks=5"]);
+    assert!(!well && said.contains("For one more script, write it into \"scripts\" there"), "{said}");
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    // Nor does a slip in the address at which we listen. A service would write it into its log at every start.
+    folder.settings(|settings| settings["pass"]["listen"] = json!("me:geheim@127.0.0.1:8087"));
+    let (well, said) = folder.says(&["pass", "etl/settings.json"]);
+    assert!(!well && !said.contains("geheim"), "{said}");
+    std::fs::write(&path, &before).unwrap();
+    let (well, text) = folder.says(&["service", "etl/settings.json"]);
+    assert!(well && text.contains("etl/settings.json"));
+    assert!(folder.says(&["learn", "etl/settings.json"]).1.contains("nothing has come so far"));
+}
+
+#[test]
+fn what_setup_says_can_be_typed_as_it_stands() {
+    let folder = Folder::new();
+    for name in ["etl", "my facts", "it's $HOME"] {
+        let (well, said) = folder.says(&["setup", name, "http://db.example:8086", "disks=300"]);
+        let typed = said.lines().find_map(|line| line.strip_prefix("Start it:   footprint-etl up ")).unwrap_or_else(|| panic!("{well} {said}"));
+        let read = Command::new("sh").args(["-c", &format!("printf %s {typed}")]).output().unwrap();
+        assert_eq!(String::from_utf8(read.stdout).unwrap(), format!("{name}/settings.json"));
+        assert!(name != "etl" || typed == "etl/settings.json");
+    }
+}
+
+#[test]
+fn one_more_script_can_come_later() {
+    let (base, _) = database();
+    let (folder, door, _) = ready(base);
+    folder.settings(|settings| settings["pass"]["scripts"].as_array_mut().unwrap().push(json!({"name": "clients", "every_s": 5})));
+    let _up = folder.up();
+    let send = |script: &str| say(door, &format!("POST /from/{script}/api/v2/write HTTP/1.1\r\nHost: {door}\r\nContent-Length: 20\r\n\r\nload,host=n1 value=1")).is_some_and(|said| said.starts_with("HTTP/1.1 204"));
+    until("a line of the new one comes through", || send("clients"));
+    until("its copy is there", || folder.says(&["learn", "etl/settings.json"]).1.contains("clients: \"load\" has 1 things") || folder.0.join("etl/sources.json").exists());
+    assert!(std::fs::read_to_string(folder.0.join("etl/sources.json")).unwrap().contains("\"clients\""));
+}
+
+#[test]
+fn a_source_that_arrives_needs_its_script() {
+    let (base, _) = database();
+    let (folder, ..) = ready(base);
+    let source = json!({"name": "s", "arrives": "disks", "line": "l", "thing_from": ["n"], "things": {"listed": ["a"]}, "values": [{"name": "v", "what": "a number"}]});
+    let why = |change: &dyn Fn(&mut Value)| {
+        folder.settings(|s| {
+            let mut source = source.clone();
+            change(&mut source);
+            s["sources"] = json!([source]);
+        });
+        folder.says(&["health", "etl/settings.json"]).1
+    };
+    assert!(why(&|s| s["arrives"] = json!("nobody")).contains("no script \"nobody\""));
+    assert!(why(&|s| s["program"] = json!({"command": ["x"]})).contains("either a program or"));
+    assert!(why(&|s| s["exit_codes"] = json!({"3": "said_refused"})).contains("no exit codes"));
+    assert!(why(&|s| { s.as_object_mut().unwrap().remove("arrives"); s["program"] = json!({"command": ["x"]}); }).contains("limit_ms"));
+    assert!(why(&|_| ()).contains("\"looks\": false"));
+}
+
+/// A file that does not work would keep the looks and the page from starting.
+#[test]
+fn learning_never_leaves_something_that_does_not_work() {
+    let (base, _) = database();
+    let (folder, door, _) = ready(base);
+    let _pass = Running(folder.program(&["pass", "etl/settings.json"]).stdout(Stdio::null()).spawn().unwrap());
+    until("the door is open", || TcpStream::connect(door).is_ok());
+    let learn = || folder.says(&["learn", "etl/settings.json"]);
+    assert!(learn().1.contains("disks: nothing has come so far"));
+    say(door, "POST /from/disks/api/v2/write HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Encoding: gzip\r\nContent-Length: 3\r\n\r\nxyz").unwrap();
+    until("it says why it learns nothing", || learn().1.contains("its lines are packed"));
+    let many: Vec<String> = (0..2001).map(|n| format!("job,id=n{n} cpu=1,wait=2")).collect();
+    save(door, &many.join("\n")).unwrap();
+    let sources = folder.0.join("etl/sources.json");
+    // These come and go, and without this file there is no place for their rows.
+    folder.settings(|s| drop(s.as_object_mut().unwrap().remove("rows")));
+    until("it is refused", || learn().1.contains("nothing was changed, because the sources would not work"));
+    assert_eq!(std::fs::read_dir(folder.0.join("etl")).unwrap().filter(|file| file.as_ref().unwrap().file_name().to_string_lossy().starts_with("sources")).count(), 0);
+    folder.settings(|s| s["rows"] = json!("rows.db"));
+    assert!(learn().1.contains("\"job\" has 2001 things"));
+    let found: Value = serde_json::from_slice(&std::fs::read(&sources).unwrap()).unwrap();
+    assert_eq!(found[0]["things"], json!({"come_and_go": {"most": 100, "by": [["cpu"], ["wait"]]}}));
+    assert!(folder.says(&["health", "etl/settings.json"]).1.contains("\"runs\": false"));
+    // The same lines with one more number later. What somebody has looked over stays as it is.
+    save(door, "job,id=n1 cpu=1,wait=2,disk=3").unwrap();
+    until("it tells of the new number", || learn().1.contains("\"job\" also has disk"));
+    assert_eq!(serde_json::from_slice::<Value>(&std::fs::read(&sources).unwrap()).unwrap(), found);
+}
+
+/// The script is not guilty when the database hangs, and the database is not guilty when our door is closed.
+#[test]
+fn the_screen_and_the_facts_blame_the_right_one() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = listener.local_addr().unwrap();
+    // It takes everything and never says a word.
+    std::thread::spawn(move || listener.incoming().map_while(Result::ok).collect::<Vec<_>>());
+    let (folder, door, screen) = ready(base);
+    let begin = |name: &str| Running(folder.program(&[name, "etl/settings.json"]).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap());
+    let (pass, _run, _show) = (begin("pass"), begin("run"), begin("show"));
+    until("the door is open", || TcpStream::connect(door).is_ok());
+    let now = || data(screen, "/now");
+    let copies = folder.0.join("etl/pass/copies");
+    let mode = |mode| std::fs::set_permissions(&copies, std::fs::Permissions::from_mode(mode)).unwrap();
+    let why = || now()["sources"][0]["came"]["seen"]["kind"].clone();
+    until("nothing has come", || why() == "nothing_yet" && now()["troubles"] == 0 && now()["scripts"][0]["state"] == "waiting");
+    let mut script = TcpStream::connect(door).unwrap();
+    script.write_all(b"POST /from/disks/api/v2/write HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 5\r\n\r\na b=1").unwrap();
+    until("the database lets it wait", || now()["scripts"][0]["state"] == "hangs" && why() == "no_answer_yet" && now()["troubles"] == 1);
+    mode(0o500);
+    until("while we cannot write nobody knows if it still waits", || now()["scripts"][0]["waits"] == 0);
+    mode(0o700);
+    until("it waits", || now()["scripts"][0]["state"] == "hangs");
+    drop(pass);
+    until("the door is closed", || now()["scripts"][0]["state"] == "closed" && now()["door"]["open"] == false);
+    let _pass = begin("pass");
+    until("the door says that it was cut off", || now()["scripts"][0]["rounds"][0]["ours"] == true);
+    until("and the facts say it, too", || why() == "door_ended");
+}
+
+/// What is wrong with the first source.
+fn kinds(now: &Value) -> Vec<String> {
+    now["sources"][0]["troubles"].as_array().into_iter().flatten().map(|t| t["kind"].as_str().unwrap().to_owned()).collect()
+}
+/// Finding: after a single pause the page said for hours that all was well, whatever was missing.
+#[test]
+fn a_pause_that_is_over_hides_nothing_after_our_next_look() {
+    let (base, _) = database();
+    let (folder, door, screen) = ready(base);
+    folder.settings(|s| s["pass"]["scripts"][0]["every_s"] = json!(1));
+    let running = folder.up();
+    until("the door is open", || TcpStream::connect(door).is_ok());
+    let all = "load,node=a cpu=1\nload,node=b cpu=2\nload,node=c cpu=3";
+    save(door, all).unwrap();
+    until("there is a copy", || folder.says(&["learn", "etl/settings.json"]).1.contains("\"load\" has 3 things"));
+    drop(running);
+    let _running = folder.up();
+    let now = || data(screen, "/now");
+    let comes = |lines: &str| until("it is saved", || save(door, lines).is_some_and(|heard| heard.contains(" 204 ")));
+    until("everybody is there", || { comes(all); now()["sources"][0]["came"]["value"] == 3 && now()["sources"][0]["troubles"] == json!([]) });
+    until("it pauses, and our look sees that", || kinds(&now()) == ["old"]);
+    let is_back = || now()["scripts"][0]["is_back"] == true;
+    // From now on it comes again, and one of the three does not.
+    until("only one is missing", || { comes("load,node=a cpu=1\nload,node=b cpu=2"); now()["sources"][0]["came"]["value"] == 2 && kinds(&now()) == ["old"] });
+    let since = Instant::now();
+    until("we have looked since then", || { comes("load,node=a cpu=1\nload,node=b cpu=2"); !is_back() });
+    assert!(since.elapsed() < Duration::from_secs(5), "{:?}", since.elapsed());
+    // The door notes an answer after it has given it. On a busy computer that can take a moment.
+    until("only that one is wrong", || now()["scripts"][0]["state"] == "fine" && now()["troubles"] == 1);
+}
+
+/// Finding: what was missing for itself was blamed on a database that hung later, or excused as soon as the script had come again.
+#[test]
+fn a_silence_is_not_the_cause_of_what_was_missing_before() {
+    let (base, _, hangs) = database_that_can_hang();
+    let (folder, door, screen) = ready(base);
+    folder.settings(|s| s["pass"]["scripts"][0]["every_s"] = json!(1));
+    let running = folder.up();
+    until("the door is open", || TcpStream::connect(door).is_ok());
+    save(door, "load,node=a cpu=1\nload,node=b cpu=2\nload,node=c cpu=3").unwrap();
+    until("there is a copy", || folder.says(&["learn", "etl/settings.json"]).1.contains("\"load\" has 3 things"));
+    drop(running);
+    let _running = folder.up();
+    let now = || data(screen, "/now");
+    let (all, two) = ("load,node=a cpu=1\nload,node=b cpu=2\nload,node=c cpu=3", "load,node=a cpu=1\nload,node=b cpu=2");
+    // Whoever is there at a look is expected from then on.
+    until("everybody is there", || save(door, all).is_some() && now()["sources"][0]["came"]["value"] == 3);
+    until("one is missing", || save(door, two).is_some() && now()["sources"][0]["came"]["value"] == 2 && kinds(&now()) == ["old"]);
+    let since = |now: &Value| now["sources"][0]["troubles"][0]["since"].as_i64().unwrap();
+    let first = since(&now());
+    for _ in 0..6 {
+        save(door, two).unwrap();
+        sleep(Duration::from_millis(500));
+    }
+    // And now the database hangs.
+    hangs.store(true, Ordering::Relaxed);
+    let mut script = TcpStream::connect(door).unwrap();
+    script.write_all(format!("POST /from/disks/api/v2/write HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: {}\r\n\r\n{two}", two.len()).as_bytes()).unwrap();
+    until("the database lets it wait", || now()["scripts"][0]["state"] == "hangs");
+    let seen = now();
+    assert_eq!(since(&seen), first, "{seen}");
+    assert!(first * 1000 < seen["scripts"][0]["was_due"].as_i64().unwrap(), "{seen}");
+    // The facts are saved a moment before the notebook. So this waits for the notebook.
+    until("the others are missing, too", || now()["sources"][0]["troubles"].as_array().unwrap().len() > 1);
+    // It has its own trouble still, with its own time.
+    let seen = now();
+    let all = seen["sources"][0]["troubles"].as_array().unwrap();
+    assert!(all.len() == 2 && all[0]["since"] == json!(first) && all[1]["since"].as_i64() > Some(first), "{seen}");
+    assert!(seen["the_first_of_them"].as_array().unwrap().iter().any(|t| t["who"] == "load / c"), "{seen}");
+}
+
+/// Finding: when the database had answered after a long time and the script did not come again, each system was missing "for a reason of its own".
+#[test]
+fn whoever_gets_old_while_the_database_hangs_has_no_reason_of_its_own() {
+    let (base, _, hangs) = database_that_can_hang();
+    let (folder, door, screen) = ready(base);
+    folder.settings(|s| s["pass"]["scripts"][0]["every_s"] = json!(1));
+    let running = folder.up();
+    until("the door is open", || TcpStream::connect(door).is_ok());
+    let all = "load,node=a cpu=1\nload,node=b cpu=2\nload,node=c cpu=3";
+    save(door, all).unwrap();
+    until("there is a copy", || folder.says(&["learn", "etl/settings.json"]).1.contains("\"load\" has 3 things"));
+    drop(running);
+    let _running = folder.up();
+    let now = || data(screen, "/now");
+    until("everybody is there", || save(door, all).is_some() && now()["sources"][0]["came"]["value"] == 3);
+    hangs.store(true, Ordering::Relaxed);
+    let mut script = TcpStream::connect(door).unwrap();
+    script.write_all(format!("POST /from/disks/api/v2/write HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: {}\r\n\r\n{all}", all.len()).as_bytes()).unwrap();
+    until("everything is too old", || now()["scripts"][0]["state"] == "hangs" && !kinds(&now()).is_empty());
+    sleep(Duration::from_secs(2));
+    hangs.store(false, Ordering::Relaxed);
+    until("it has answered", || now()["scripts"][0]["state"] == "fine");
+    assert_eq!(now()["scripts"][0]["is_held"], true);
+    until("the script does not come again", || now()["scripts"][0]["state"] == "late");
+    let seen = now();
+    let (due, troubles) = (seen["scripts"][0]["was_due"].as_i64().unwrap(), seen["sources"][0]["troubles"].as_array().unwrap());
+    assert!(!troubles.is_empty() && troubles.iter().all(|one| one["since"].as_i64().unwrap() * 1000 >= due), "{due}: {}", seen["sources"][0]);
+}
+
+/// The door's process stands still. Nobody else can see that, and nothing looks well because of it.
+#[test]
+fn a_door_that_hangs_is_not_open() {
+    let (base, _) = database();
+    let (folder, door, screen) = ready(base);
+    let begin = |name: &str| Running(folder.program(&[name, "etl/settings.json"]).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap());
+    let (pass, _show) = (begin("pass"), begin("show"));
+    until("the door is open", || TcpStream::connect(door).is_ok());
+    let signal = |name: &str| assert!(Command::new("kill").args([name, &pass.0.id().to_string()]).status().unwrap().success());
+    let no_sign = || data(screen, "/now")["door"]["no_sign"] == true;
+    until("the screen is there", || data(screen, "/now")["door"]["open"] == true);
+    assert!(!no_sign());
+    signal("-STOP");
+    until("the screen sees that it hangs", no_sign);
+    assert_eq!(data(screen, "/now")["door"]["cannot_write"], false);
+    signal("-CONT");
+    until("it goes on", || !no_sign());
+}

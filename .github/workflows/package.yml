@@ -1,0 +1,111 @@
+# Builds the ready programs, and tries each one as somebody gets it (the own checks of the page, which need `node`, run in check.yml). For a tag like v0.1.0 they also go onto the page for downloads.
+name: Package
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: package-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+env:
+  CARGO_TERM_COLOR: never
+  # An old Linux on purpose: what is built there also runs on newer ones.
+  OLD_LINUX: almalinux:8@sha256:768bedc30fe0a536adb0a65d2eddb7caad364e514fbddd0ae9e026975f590342
+  SQLITE: https://sqlite.org/2026/sqlite-amalgamation-3550000.zip
+  SQLITE_SHA3: d1ae05ff834bde94ce8d795034d3727ea12fae09711b96703539ba580b824214
+jobs:
+  linux:
+    name: Linux, ${{ matrix.cpu }}
+    runs-on: ${{ matrix.on }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { on: ubuntu-24.04, cpu: x86_64 }
+          - { on: ubuntu-24.04-arm, cpu: arm64 }
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with: { persist-credentials: false }
+      - run: rustup toolchain install 1.88.0 --profile minimal && rustup default 1.88.0
+      - name: Get SQLite, and look whether it is the right one
+        run: |
+          curl -fsS --retry 3 -o "$RUNNER_TEMP/sqlite.zip" "$SQLITE"
+          test "$(openssl dgst -sha3-256 -r "$RUNNER_TEMP/sqlite.zip" | cut -d' ' -f1)" = "$SQLITE_SHA3"
+      - name: Build it on the old Linux, and run all own checks there
+        run: |
+          export CARGO_HOME="$RUNNER_TEMP/cargo"
+          cargo fetch --locked
+          docker run --rm -v "$PWD:/work" -w /work -v "$(rustc --print sysroot):/rust:ro" -v "$CARGO_HOME:/cargo" -e CARGO_HOME=/cargo \
+            -v "$RUNNER_TEMP/sqlite.zip:/sqlite.zip:ro" "$OLD_LINUX" sh packaging/linux.sh /sqlite.zip "$(id -u)"
+          sh packaging/pack.sh "linux-${{ matrix.cpu }}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with: { name: "linux-${{ matrix.cpu }}", path: target/packages/*.tar.gz, if-no-files-found: error }
+  mac:
+    name: Mac, ${{ matrix.cpu }}
+    runs-on: ${{ matrix.on }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { on: macos-15, cpu: arm64 }
+          - { on: macos-15-intel, cpu: x86_64 }
+    env:
+      # The first one whose SQLite is new enough in every version of it.
+      MACOSX_DEPLOYMENT_TARGET: "13.0"
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with: { persist-credentials: false }
+      - run: rustup toolchain install 1.88.0 --profile minimal && rustup default 1.88.0
+      - run: cargo build --release --locked -p footprint-etl-app
+      - run: sh packaging/pack.sh "mac-${{ matrix.cpu }}"
+      - name: Try it as somebody gets it
+        run: |
+          mkdir "$RUNNER_TEMP/got" && tar xzf target/packages/*.tar.gz -C "$RUNNER_TEMP/got"
+          python3 -IB judge/door.py "$RUNNER_TEMP"/got/*/footprint-etl 300
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with: { name: "mac-${{ matrix.cpu }}", path: target/packages/*.tar.gz, if-no-files-found: error }
+  try:
+    name: Try it on ${{ matrix.linux }}, ${{ matrix.cpu }}
+    needs: linux
+    runs-on: ${{ matrix.cpu == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        linux: ["almalinux:8", "almalinux:9", "debian:12", "ubuntu:22.04"]
+        cpu: [x86_64]
+        include:
+          - { linux: "ubuntu:24.04", cpu: arm64 }
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with: { name: "linux-${{ matrix.cpu }}", path: package }
+      - run: docker run --rm -v "$PWD:/work" -w /work "${{ matrix.linux }}" sh -c 'sh packaging/try.sh package/*.tar.gz'
+  release:
+    name: Put the downloads onto their page
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: [linux, mac, try]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with: { persist-credentials: false, fetch-depth: 0 }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with: { path: packages, merge-multiple: true }
+      - name: Only what was merged, under its own version, goes out
+        run: |
+          test "$GITHUB_REF_NAME" = "v$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)"
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+          test "$(ls packages/*.tar.gz | wc -l)" = 4
+          for package in packages/*.tar.gz; do tar tzf "$package" | grep -q /LICENCES-OF-RUST.html; done
+      - env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          (cd packages && sha256sum *.tar.gz > SHA256SUMS && cat SHA256SUMS)
+          gh release create "$GITHUB_REF_NAME" --verify-tag --prerelease --title "footprint-etl ${GITHUB_REF_NAME#v}" --notes-file packaging/NOTES.md packages/*.tar.gz packages/SHA256SUMS

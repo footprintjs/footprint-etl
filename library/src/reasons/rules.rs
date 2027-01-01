@@ -4,23 +4,24 @@ use footprint_rs::{Operator, Predicate, Rule};
 use serde_json::json;
 
 const TABLE: &[(Why, &[Kind])] = &[
-    (Why::NoAnswer, &[Kind::Limit, Kind::StillHanging, Kind::SaidNoAnswer]),
+    (Why::NoAnswer, &[Kind::Limit, Kind::StillHanging, Kind::SaidNoAnswer, Kind::NoAnswerYet]),
     (Why::NoConnection, &[Kind::SaidNoConnection]),
     (Why::Refused, &[Kind::SaidRefused]),
     (Why::Busy, &[Kind::SaidBusy]),
     (Why::ErrorAnswer, &[Kind::SaidError]),
     (Why::Empty, &[Kind::NoLines]),
     (Why::NotInAnswer, &[Kind::NotThere, Kind::NoValue]),
-    (Why::Unreadable, &[Kind::TooLong, Kind::NoText, Kind::NoNumber, Kind::NoTime]),
+    (Why::Unreadable, &[Kind::TooLong, Kind::NoText, Kind::Packed, Kind::NoNumber, Kind::NoTime]),
     (Why::TwoAnswers, &[Kind::Different]),
     (Why::TooOld, &[Kind::Old]),
     (Why::Ahead, &[Kind::AheadOfUs]),
-    (Why::OurError, &[Kind::Step, Kind::NotStarted]),
+    (Why::OurError, &[Kind::Step, Kind::NotStarted, Kind::DoorClosed, Kind::DoorEnded, Kind::NotSentOn, Kind::NotNoted, Kind::NotKept]),
     (Why::OurTransform, &[Kind::TransformLeftOut, Kind::TransformNewName, Kind::TransformGaveNone, Kind::TransformNotStarted, Kind::TransformFailed,
         Kind::TransformLimit, Kind::TransformUnreadable]),
     (Why::CutOff, &[Kind::CutOff]),
     (Why::NoSignOfLife, &[Kind::Silent]),
     (Why::NotSaved, &[Kind::Disk, Kind::Lost]),
+    (Why::NothingYet, &[Kind::NothingYet, Kind::NeverCame]),
     (Why::NobodyAsked, &[Kind::Stopped, Kind::Late, Kind::OffTheList]),
     // Whatever is left is unknown: a script that failed without a word, or too many troubles.
 ];

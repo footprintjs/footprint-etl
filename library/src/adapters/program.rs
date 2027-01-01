@@ -24,6 +24,10 @@ impl Program {
     /// Start it in a group of its own. What it says to the error output goes nowhere, because it can hold
     /// anything. The error is the number that the system gave.
     pub(super) fn start(&self, says: Stdio, hears: Stdio) -> Result<Running, i64> {
+        self.start_with(says, hears, Stdio::null())
+    }
+    /// `second`: what it finds at its error output. That can also be something for it to read.
+    pub(crate) fn start_with(&self, says: Stdio, hears: Stdio, second: Stdio) -> Result<Running, i64> {
         if !system::hears_its_children() {
             // The number of the system for "no such child". That is what it would say as soon as we ask how it ended.
             return Err(10);
@@ -31,19 +35,19 @@ impl Program {
         let (program, words) = self.command.split_first().ok_or(2)?;
         let mut command = Command::new(program);
         command.args(words).current_dir(&self.folder).env_clear().envs(&self.settings).process_group(0);
-        command.stdin(hears).stdout(says).stderr(Stdio::null());
+        command.stdin(hears).stdout(says).stderr(second);
         command.spawn().map(|child| Running { child, ended: None }).map_err(|error| error.raw_os_error().unwrap_or(0).into())
     }
 }
 
 /// When this goes, everything that the program started goes with it, unless that moved into a session of its own.
-pub(super) struct Running {
+pub(crate) struct Running {
     pub child: Child,
     ended: Option<Ended>,
 }
 /// How it ended. Without a status nobody knows: somebody else in our program waited for it.
 #[derive(Clone, Copy, Debug)]
-pub(super) struct Ended(Option<ExitStatus>);
+pub(crate) struct Ended(Option<ExitStatus>);
 impl Ended {
     pub fn well(self) -> bool {
         self.0.is_some_and(|status| status.success())
@@ -58,13 +62,13 @@ impl Drop for Running {
     }
 }
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(super) enum Cut {
+pub(crate) enum Cut {
     TooLate,
     TooLong,
 }
 /// What a program said.
 #[derive(PartialEq, Eq, Default, Debug)]
-pub(super) struct Heard {
+pub(crate) struct Heard {
     pub text: Vec<u8>,
     /// The last line was not whole, so it is not here. Whoever wrote it may have been in the middle of a number.
     pub is_cut: bool,
@@ -75,10 +79,14 @@ impl Running {
     /// Something that it started may do so for ever, although the program itself has ended long ago. Then all whole lines that came
     /// until `end` are what it said. There is no thread that waits for it, so none can be left behind.
     pub fn hear(&mut self, end: Instant, most: usize) -> Result<Heard, Cut> {
+        self.hear_until(&mut || end, most)
+    }
+    /// The same, when the end can come nearer meanwhile. It is asked for at least once a second.
+    pub fn hear_until(&mut self, end: &mut dyn FnMut() -> Instant, most: usize) -> Result<Heard, Cut> {
         let Some(mut out): Option<ChildStdout> = self.child.stdout.take() else { return Ok(Heard::default()) };
         let (mut text, mut part) = (vec![], vec![0; 64 * 1024]);
         loop {
-            let rest = end.saturating_duration_since(Instant::now());
+            let rest = end().saturating_duration_since(Instant::now());
             if rest.is_zero() {
                 if system::child(self.child.id()) == OneChild::Runs {
                     return Err(Cut::TooLate);
@@ -88,7 +96,7 @@ impl Running {
                 text.truncate(whole);
                 return Ok(Heard { text, is_cut });
             }
-            if !system::has_something(&out, rest) {
+            if !system::has_something(&out, rest.min(Duration::from_secs(1))) {
                 continue;
             }
             match out.read(&mut part) {

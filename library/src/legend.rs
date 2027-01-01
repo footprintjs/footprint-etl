@@ -64,7 +64,7 @@ mod tests {
         // Only here nobody can know more.
         let unknown: Vec<_> = kinds.iter().filter(|(_, about)| about["why"] == "unknown").map(|(word, _)| word.as_str()).collect();
         assert_eq!(unknown, ["script_failed", "several"]);
-        assert_eq!(kinds["said_refused"], json!({"says": "the script said that it was refused", "why": "refused", "noticed": "while asking"}));
+        assert_eq!(kinds["said_refused"], json!({"says": "the source said that it was refused", "why": "refused", "noticed": "while asking"}));
         // Quiet words and reasons stand at the same place of an answer. So none of them may be in both lists.
         for word in legend["no_number_although_nothing_went_wrong"].as_object().unwrap().keys() {
             assert!(legend["why"].get(word).is_none() && kinds.get(word).is_none(), "{word} means two things");

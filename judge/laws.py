@@ -292,12 +292,18 @@ def read(answer, source, expected):
     for line in answer:
         by_name.setdefault(line['n'], []).append((*dated(line, source), line))
     values = len(source['values'])
+    gone = source.get('gone') or []
+    if not expected:
+        # Somebody was there, and nobody has a place where the reason could stand. "Nobody came" would be a lie.
+        of_somebody = [one for name in sorted(by_name) if usable(name) and name not in gone for one in by_name[name]]
+        state = one_thing(of_somebody, 0, source)[0] if of_somebody else 1
+        if isinstance(state, Gap) and state.kind != 'transform_left_out':
+            return Reading(state)
     if source.get('keep'):
         return crowd(by_name, values, source['keep'])
     if not by_name:
         return Reading(Gap('no_lines'))
     learns = source.get('listed') is None
-    gone = source.get('gone') or []
     def is_new(name):
         return learns and usable(name) and name not in gone and any(kind == 'good' and not line.get('w') and not line.get('lost') for kind, _, line in by_name[name])
     strangers = [name for name in by_name if name not in expected]

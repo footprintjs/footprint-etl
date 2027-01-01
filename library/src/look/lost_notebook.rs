@@ -66,7 +66,7 @@ fn answer(dice: &mut Dice, source: &shape::Source) -> Result<Answer, Failure> {
             lines.push(Line { thing: thing.into(), series: None, time: Stamp::None, why: None, values });
         }
     }
-    Ok(Answer { lines })
+    Ok(Answer::of(lines))
 }
 
 /// Who is missing, why, since when (on both clocks), and whether somebody further up is missing, too.

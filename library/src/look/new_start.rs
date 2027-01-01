@@ -21,7 +21,7 @@ fn now(world: &Little) -> i64 {
 }
 /// Does it look, does it run, did somebody stop it, and how many seconds ago was its last sign of life?
 fn health(world: &Little) -> (bool, bool, bool, Option<i64>) {
-    let health = Health::of(&world.folder.path("facts.db.notes"), &world.time.0.lock().unwrap()).unwrap();
+    let health = Health::of(&world.folder.path("facts.db.notes"), || world.time.0.lock().unwrap().clone()).unwrap();
     (health.looks, health.runs, health.stopped_by_somebody, health.last_sign_s_ago)
 }
 /// The computer was started again, and that took so many seconds. Its other clocks begin anew.

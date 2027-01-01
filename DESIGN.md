@@ -518,7 +518,7 @@ refused, nobody knows of the refusal.
 - A script that prints only half of its lines and then ends well is believed, and so is a last line that stops in the middle of a number.
 - After a name is taken out of `gone`, nobody hears of it when it never comes back.
 - After a sudden end (`kill -9`) a script that was running may go on.
-- When an app around the library waits for just any child, the end of a script can be lost. Then the reason is only "the script failed and
+- When an app around the library waits for just any child, the end of a script can be lost. Then the reason is only "the source failed and
   did not say why", and what it had started is left alone.
 - A letter with an accent can be written in two ways that look alike on the screen. Such names count as two different ones. That can
   miss a connection, but it never makes a wrong one.
@@ -543,16 +543,117 @@ The JavaScript try had a list of special situations (`edges.mjs`). Each of them 
 | A card before anything was saved | `a_whole_life_with_a_refusal_an_accident_and_a_goodbye` |
 | One slow source, and the others go on | `a_call_that_hangs_is_left_alone_and_not_made_again`, and the judge's days |
 
-## What a live screen needs
+## The door: between somebody's scripts and their database
 
-A draft, not in this repo, plays a true recording, 48 looks with four invented systems. For a real one three things are missing:
+Somebody has scripts that work, and a tool that reads what they save. Neither may break. So we do not write their database: we let
+everything through, and make our facts out of a copy. One pass is one flowchart, and its order is the point:
 
-1. **A small feed.** The library already takes listeners (`observers`), and they hear each step while it happens. An app has to pass that
-   on to a page. The page can never slow down or stop the collecting, and it shows only what was recorded.
-2. **The four answers of a person** (ask again now, leave it alone, it is gone for good, I know about it). The rule for them: the loop
-   never waits for a person. Only the sick source waits.
-3. **Red wins.** Our flowchart lens opens a look that was made in Rust without a change. But a failed step that the walk has passed is
-   green there, with a small cross. For a screen about failures it has to be red. That is a change in the lens library.
+```text
+note that it begins ─> send it on ─> was there an answer? ─ yes ─> give it to the script ─> keep a copy ─> note how it ended
+                                                           ─ no ──> hang up, as the database would ─────────┘
+```
+
+Its rules:
+
+1. **Nobody can tell whether we are there.** What the database gets, and what the script hears, is the same byte by byte. Only what
+   belongs to one connection is our own: its length, whether it stays open, and the host. Whatever is only unusual goes through. Only what
+   could be read in two ways does not.
+2. **We never make up an answer.** No answer from the database means no answer for the script. Only three answers are ours: 400 for a
+   request that could be read in two ways, 413 for one that is too large, and 403 for a page in a browser. None of these requests goes on
+   to the database, and none of them leaves a copy.
+   Why the last one: any page from anywhere can send something to this computer with the browser of somebody here.
+   A proxy in between has nothing to say either: its "200" only means that the way is open, so curl keeps that to itself.
+3. **The database first, then the script, then we.** A full disk of ours costs us a fact, and the database nothing. Only while the
+   database lets us wait for more than a second do we make our copy meanwhile.
+4. **We never send anything twice.** Whether a script tries again is its own business.
+5. **The login is in no file, in no record, in no message and in no command line.** And the door never adds one. An address of the
+   database with a login in it is refused, because then everybody who comes without a login would get this one.
+6. **The door is a program of its own, and it needs only its own settings.** When the looks or the screen break, or when there is a slip
+   in their settings, it goes on. Without a place for its notes it goes on, too, and the notes begin as soon as there is one.
+7. **Half of something never looks whole.** We can be killed at any moment, and curl goes on with what it has until then. So curl hears the
+   length of the body before the body, and then the database sees that a part is missing. And the last one of its orders is the
+   only one that allows it to speak to anybody, so half of the orders do nothing.
+8. **We look at ourselves before we blame somebody.** When nothing comes, there are four who can be the reason: the script, the
+   database, our closed door, and our folder in which nobody can write. So our door and our folder are asked first. What did happen counts
+   more than what might work: when our own notes say that something came and there is no copy of it, then that is why our facts lack
+   something, and not the script. That also holds for a single system among many: "we could not write it down", or "more came at once than
+   we keep of it". How a sending ended can be impossible to write down, too. Then it is owed, and written as soon as that works.
+   **A closed door excuses only for as long as it was closed.** So the door writes down when it was there, with a sign of life every five
+   seconds, and only the time without it is taken off a script's silence. Whoever was late before that stays late. A script that never
+   came at all has its time from the moment at which the door first knew its name, and then the facts say "it has never come".
+   A clock that was ahead looks like a long sleep. When it goes back, nothing that lies ahead of it counts any more. And whoever reads does
+   not wait for the first sign after a sleep: a door without one for 15 seconds was not there, whatever its lock says. When the door runs and
+   only cannot write its signs, that is our own trouble and is told as such. It is not taken for a closed door.
+9. **A round is what belongs together.** A script can send its lines in many parts, so everything that comes shortly after one another is
+   one round, but never longer than nine tenths of its rhythm. Parts can overlap, and the one that came first can be done last. So the
+   order in which they came decides, and not the order in which they were noted. Only a clock that was set back changes that. While the newest
+   round after a pause still goes on, nobody knows yet how it ends. That is no trouble. A part is done
+   when its answer is there, so with a slow database a round is longer. The source of the numbers and the source about the database go by
+   the same times.
+10. **Whoever has given us everything may leave, and we still owe the database all of it.** So we never count how long a sending takes,
+   only how long nothing moves (`limit_s`). Without us a script could also say everything, leave, and its lines would arrive.
+11. **A place at the door is for a request that somebody waits for.** 64 go through at the same time. Whoever connects has 10 seconds to say
+   what he wants. When a script leaves, its request goes on beside the door, and the place is free. 64 can be there, too. Somebody who has
+   only stopped speaking and still listens looks the same to us, so he gets his answer in any case.
+12. **Tidying is not keeping.** Once a second, and never while a script waits, copies go that are too old or too many. Whether a copy could
+   be made does not depend on it.
+
+Two sources come of it, and they are sources like any other, so all the rules about reasons hold for them. `arrives` has the newest line
+of everybody, each with its own time. When a script stops, its lines get old, and that is the reason. `database takes NAME` has how it went
+with the database at the last round that is over. Both depend only on what lies on the disk, so a new start changes nothing. Whoever is in
+a line of the last round is there, also when its clock is wrong from the very beginning: then it stands on the list with "too old". A line
+that a database finds says less, because somebody in it can be long gone.
+
+Why we use the computer's own `curl`: many databases speak `https`, and a library for that would be the largest thing in this program.
+It costs the start of one small program for each request.
+
+Limits: a script whose address is ours cannot save while the door is closed. Nobody takes what it sends then, and we cannot know that it
+tried: our facts say that it did not come. Whoever is logged in on this computer can send lines under the name of a script. The database checks the login, and
+we do not, so lines with a refused login are in our facts as well. When somebody starts `up` with other rights, our folder can
+belong to another user. Then nobody can see whether the door is open, and our facts and the page say just that.
+A text in a line that goes over several lines is not understood: the protocol of InfluxDB does not allow it, and our facts count its parts as
+lines that nobody can use. Whatever is packed (`Content-Encoding: gzip`) goes on as it is, but there are no facts about it.
+A script that reads the database through the same address works, too, and is not noted.
+When a copy could not be made, the number before it stays in our facts with its own time, until the script would be late. Only then they say
+why there is no newer one. And while a clock is ahead, nobody can tell that from a sleep.
+On a computer that is on for only a part of each day, only that part counts. So a daily script that has stopped is late after about six days
+when the computer is on for eight hours a day. We cannot know at which hour it should have come.
+
+Small differences that a script could see if it looked for them: an answer comes when all of it is there, and not piece by piece. Lines after
+the body (trailers) are dropped, in both directions. An answer with a line in its head that has no colon is none for curl, so the
+script hears nothing. HTTP/1.0 goes on as 1.1. We ourselves say "go on" (100) to a script that asks first.
+A pause of more than 60 seconds in the middle of a request ends the connection. And when the door is killed, its curl can keep the
+connection to the database open until nothing has moved for `limit_s`.
+
+## The live screen
+
+`show` is a program of its own that only reads what others wrote: the door's notes, the notebook and the book. So it can never slow down or
+stop the collecting. It asks for the newest state once a second. It answers only on this computer and only to its own name, so that no page
+from elsewhere can read it with somebody's browser. The page loads nothing from anywhere.
+
+**Red wins:** whatever is wrong now is red wherever it is shown, and has its reason in words. **One cause is one trouble:** when a script
+does not come, its missing numbers stand under it, and not beside it. A database that does not answer is a trouble of the database, and
+not of each script that waits for it. What has not come so far, right after the beginning, is no trouble.
+**What is over is over, and nothing else is:** when a script comes again, or the database answers again, what our last look said about that
+silence is no news any more, and the page says that our next look reads it. So the notebook writes down when our last look was, and only
+what came after that can be news. **And nothing is the cause of what was missing before it.** Each trouble has the time at which it was
+noticed first. A script that does not come, a database that lets it wait and a closed door can only explain what began after the script
+should have come again, counted from when its last lines came, and not from when the database answered. After a long wait the numbers are
+too old already, so that is part of the wait until the next round. The same holds while a script is sending and its answer is not late.
+Whoever was missing earlier keeps a line of its own, also when its whole source is missing by now. And whoever was not in an answer that
+came is missing for another reason in any case. Some limits, each of them until our next look or a little longer. One that stops so shortly
+before a silence that our looks did not miss it before, hangs under it until the script comes again. That is about two rounds and the time
+between two looks. And the page keeps 30 rounds of each script. When more of them lie between two looks, which `setup` never writes, a pause
+that is over can stay red until the next look. Who is missing for good while every answer is slow, or while a script is nearly always
+sending, can look well for one look more. After a long wait for the database, the systems can be red for themselves once more between the
+next round and our next look. And so they can while the first sending after a refusal waits for its answer.
+
+What the page says, and whom it blames, stands in a file without any page in it (`app/src/show/page/says.js`). So it has stories of its
+own that check it (`app/tests/page.mjs`), and planted mistakes like everything else. That the red gets onto the page is checked with a page
+of paper (`app/tests/screen.mjs`), which has only what our script needs of a browser. Both need `node`.
+
+What it does not have: the four answers of a person (ask again now, leave it alone, it is gone for good, I know about it), and the
+flowchart of a look that went wrong. The rule for the answers, when they come: the loop never waits for a person. Only the sick source waits.
 
 ## What our other libraries could make easier
 

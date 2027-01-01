@@ -57,7 +57,7 @@ impl Source for FakeSource {
         let answer = (self.says)(now / 1000);
         self.time.pass(*self.slow.lock().unwrap() + if answer == Err(Failure::Limit) { limit.as_millis() as i64 } else { 40 });
         let time = self.off.lock().unwrap().map_or(Stamp::None, |off| Stamp::At(now + off));
-        Ok(Answer { lines: answer?.into_iter().map(|(thing, value)| Line { thing: thing.into(), series: None, time, why: None, values: vec![value] }).collect() })
+        Ok(Answer::of(answer?.into_iter().map(|(thing, value)| Line { thing: thing.into(), series: None, time, why: None, values: vec![value] }).collect()))
     }
 }
 #[derive(Default)]
@@ -782,7 +782,7 @@ fn a_running_program_takes_back_its_place_or_ends() {
     let world = little(vec![Box::new(good)]);
     let (book, notes) = (world.folder.path("facts.db"), world.folder.path("facts.db.notes"));
     let taken = Some(format!("another program is writing into {}", book.display()));
-    let health = || Health::of(&notes, &world.time.clocks()).map(|h| (h.looks, h.last_sign_s_ago)).unwrap();
+    let health = || Health::of(&notes, || world.time.clocks()).map(|h| (h.looks, h.last_sign_s_ago)).unwrap();
     let mut one = world.open(1_000_000).unwrap();
     assert_eq!(looks(&mut one, 2), [None; 2]);
     std::fs::remove_file(&notes).unwrap();
@@ -1178,4 +1178,32 @@ fn a_book_that_cannot_be_opened_at_the_start_stops_nothing() {
     assert_eq!(looks(&mut one, 2), [None; 2]);
     assert_eq!(world.rows(&[]), [row(0, "disk"), row(30, "1")]);
     assert_eq!(world.messages(), [row(0, "database_begins"), row(30, "database_over")]);
+}
+
+/// The page asks since when our last look knows something. A look that broke before it asked anybody knows nothing.
+#[test]
+fn only_a_look_that_asked_somebody_says_when_our_last_look_was() {
+    let world = little(vec![Box::new(good)]);
+    let mut one = world.open(100).unwrap();
+    let looked = |one: &Collector| one.desk.pocket().notes.looked;
+    looks(&mut one, 1);
+    let first = looked(&one).unwrap();
+    half_a_look(&mut one, |flow| flow.then(crate::steps::step("end", super::after::how_did_it_end)).then(crate::steps::step("who", super::after::who_is_missing)));
+    assert_eq!(looked(&one), Some(first));
+    looks(&mut one, 1);
+    assert_eq!(looked(&one), Some(first + 20));
+}
+
+/// Somebody asks while a look is being noted. Finding: the clocks were read first, and the newer note looked like another start of the computer.
+#[test]
+fn whoever_asks_for_the_health_reads_the_notebook_before_the_clocks() {
+    let world = little(vec![Box::new(good)]);
+    let mut one = world.open(100).unwrap();
+    looks(&mut one, 1);
+    let health = Health::of(&world.folder.path("facts.db.notes"), || {
+        looks(&mut one, 1);
+        world.time.clocks()
+    });
+    let health = health.unwrap();
+    assert!(health.looks && health.last_sign_s_ago >= Some(10), "{health:?}");
 }

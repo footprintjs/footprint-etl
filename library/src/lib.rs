@@ -12,6 +12,7 @@ mod legend;
 pub mod look;
 pub mod names;
 pub mod notebook;
+pub mod pass;
 pub mod reasons;
 #[cfg(test)]
 mod scratch;
