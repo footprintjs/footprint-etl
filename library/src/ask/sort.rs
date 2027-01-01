@@ -24,12 +24,24 @@ pub fn sort(answer: Answer, source: &Source, expected: &[Arc<str>], age: Age, no
     // The order of their names. Lines about the same thing stay in the order in which they came.
     lines.sort_by(|a, b| a.line.thing.cmp(&b.line.thing));
     let all: Vec<&[Dated]> = lines.chunk_by(|a, b| a.line.thing == b.line.thing).collect();
+    // Nobody can be new under this name any more, so nobody looks at it either.
+    let is_gone = |name: &str| matches!(&source.things, Things::Learned { gone } if gone.iter().any(|g| g == name));
+    if expected.is_empty() && let Some(why) = nobody_of_them(&all, age, is_gone) {
+        return why.into();
+    }
     match &source.things {
         Things::ComeAndGo(keep) => crowd(&all, source.values.len(), keep),
-        // Nobody asks for these any more, so nobody looks at them either.
-        Things::Learned { gone } => list(&all, source.values.len(), expected, age, |name| is_usable(name) && !gone.iter().any(|g| g == name)),
+        Things::Learned { .. } => list(&all, source.values.len(), expected, age, |name| is_usable(name) && !is_gone(name)),
         Things::Listed(_) => list(&all, source.values.len(), expected, age, |_| false),
     }
+}
+
+/// Lines came about somebody, and not one of them can be used. Nobody is known who could have a gap because of it, and "nobody is
+/// there" would be wrong. So the source itself has it. What a transform of ours left out was there, and it is right that it is gone.
+fn nobody_of_them(all: &[&[Dated]], age: Age, is_gone: impl Fn(&str) -> bool) -> Option<Gap> {
+    let of_somebody = all.iter().filter(|lines| is_usable(&lines[0].line.thing) && !is_gone(&lines[0].line.thing));
+    let lines: Vec<Dated> = of_somebody.flat_map(|lines| lines.iter().copied()).collect();
+    (!lines.is_empty() && !lines.iter().any(|line| line.is_good() || line.is_left_out())).then(|| why_not(&lines, age))
 }
 
 /// When the answer came, and how far from that the time of a number may be.
@@ -134,13 +146,17 @@ fn thing(name: Arc<str>, lines: &[Dated], values: usize, age: Age) -> Thing {
             .collect();
         return Thing { name, state: State::Number(1), values };
     }
+    Thing { name, state: State::Gap(why_not(lines, age)), values: vec![] }
+}
+/// None of these lines can be used.
+fn why_not(lines: &[Dated], age: Age) -> Gap {
     // Whatever we lost ourselves is not the fault of the source. Then its own word. Then what is most surprising.
     let ours = lines.iter().any(Dated::is_left_out).then_some(Kind::TransformLeftOut);
     let said = lines.iter().filter(|l| matches!(l.when, When::Good(_))).find_map(|l| l.line.why);
     let ahead = lines.iter().any(|l| matches!(l.when, When::Ahead(_)));
     let old = lines.iter().any(|l| matches!(l.when, When::Old(_)));
     let kind = ours.or(said).unwrap_or(if ahead { Kind::AheadOfUs } else if old { Kind::Old } else { Kind::NoTime });
-    Thing { name, state: State::Gap(Gap::new(kind, off(kind, lines.iter(), age))), values: vec![] }
+    Gap::new(kind, off(kind, lines.iter(), age))
 }
 
 /// The newest number of this value. Lines of one series: the last one counts. Several series have to agree.
@@ -186,6 +202,7 @@ pub(crate) fn value(lines: &[Dated], n: usize) -> Result<i64, Kind> {
         Some(field) if all.iter().all(|newest| newest.says == first.says) => match field {
             Field::Number(number) => Ok(number),
             Field::NotMade => Err(Kind::TransformGaveNone),
+            Field::Packed => Err(Kind::Packed),
             Field::NoNumber | Field::NotThere => Err(Kind::NoNumber),
         },
         _ => Err(Kind::Different),
@@ -374,6 +391,20 @@ mod tests {
         let lines = vec![line("a", 0, N(1), N(2)), line("old", -700_000, N(1), N(2)), line("ahead", 60_000, N(1), N(2)), refused];
         let reading = sort(Answer { lines }, &learned, &["c".into()], AGE, NOW);
         assert_eq!(shown(&reading), ["1", "c: not_there came=4 expected=1 not_on_the_list=3 []", "a: 1 [1, 2]"]);
+    }
+
+    /// "Nobody is there" would be wrong: somebody came. But nobody has a place yet where the reason could stand.
+    #[test]
+    fn when_lines_came_and_none_can_be_used_the_source_has_the_reason() {
+        let learned = source(Things::Learned { gone: vec!["gone".into()] });
+        let reading = |lines: Vec<Line>| shown(&sort(Answer { lines }, &learned, &[], AGE, NOW));
+        let old = || line("a", -700_000, N(1), N(2));
+        assert_eq!(reading(vec![old()]), ["old age_s=700 limit_s=600"]);
+        assert_eq!(reading(vec![line("gone", -700_000, N(1), N(2))]), ["0"]);
+        assert_eq!(reading(vec![old(), line("b", 0, N(1), N(2))]), ["1", "b: 1 [1, 2]"]);
+        // It was there, and a transform of ours did not want it.
+        let left_out = || Line { why: Some(Kind::TransformLeftOut), ..line("b", 0, NotThere, NotThere) };
+        assert_eq!(reading(vec![old(), left_out()]), ["0"]);
     }
 
     #[test]

@@ -92,7 +92,7 @@ fn command(words: &[&str]) -> Result<ExitCode, String> {
     let app = settings::read(path)?;
     match (command, rest) {
         ("show", []) => show::show(&app)?,
-        ("learn", []) => setup::learn(&app)?,
+        ("learn", []) => setup::learn(path, &app)?,
         ("addresses", []) => setup::addresses(&app)?,
         ("service", []) => service::service(path)?,
         ("new", []) => new(&app)?,

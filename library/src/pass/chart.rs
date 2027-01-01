@@ -4,10 +4,12 @@
 //! note that it begins ─▶ send it on ─▶ was there an answer? ─yes─▶ give it to the script ─▶ keep a copy ─▶ note how it ended
 //!                                               └──────no──▶ hang up, as the database would ▶┘
 //! ```
+//! When the database lets us wait, the copy is made meanwhile. Otherwise our facts would know nothing of what has come long ago.
 use super::http::{Reply, Request, header};
 use super::journal::{Begun, Done, Entry, Journal};
 use super::onward::{NoReply, Onward};
 use super::took::Took;
+use super::unit::Unit;
 use crate::steps::step;
 use crate::time::Time;
 use footprint_rs::{Flow, Key, Operator, Options, Predicate, Result, Retention, Rule, Scope};
@@ -33,8 +35,11 @@ pub(super) struct Counter {
 struct Now {
     came: Option<std::result::Result<Reply, NoReply>>,
     ms: i64,
-    copy: bool,
+    /// Nothing: nobody has tried so far.
+    copy: Option<bool>,
 }
+/// The copy waits so long for the answer of the database, in thousandths of a second.
+const FIRST: i64 = 1000;
 impl Counter {
     pub fn new(ports: (Arc<Journal>, Arc<Onward>, Arc<dyn Time>), request: Request, target: String, begun: Option<Begun>, script: TcpStream) -> Self {
         let (journal, onward, time) = ports;
@@ -42,6 +47,19 @@ impl Counter {
     }
     fn now(&self) -> MutexGuard<'_, Now> {
         self.now.lock().unwrap_or_else(|e| e.into_inner())
+    }
+    /// Once, and only for a script that we know. Is there one that somebody can read?
+    fn keep(&self) -> bool {
+        if let Some(copy) = self.now().copy {
+            return copy;
+        }
+        let body = self.begun.as_ref().and_then(|begun| begun.lines).map(|_| (&*self.request.body, Unit::of(&self.target)));
+        let kept = match &self.begun {
+            None | Some(Begun { from: None, .. } | Begun { lines: Some(0), .. }) => false,
+            Some(Begun { id, from: Some(from), .. }) => self.journal.copy(from, id, body, self.time.clocks().wall).is_ok() && body.is_some(),
+        };
+        self.now().copy = Some(kept);
+        kept
     }
 }
 fn counter(s: &mut Scope<'_>) -> Result<Arc<Counter>> {
@@ -82,7 +100,12 @@ fn begins(s: &mut Scope<'_>) -> Result<()> {
 fn send(s: &mut Scope<'_>) -> Result<()> {
     let counter = counter(s)?;
     let begun = counter.time.steady();
-    let came = counter.onward.send(&counter.request, &counter.target, &|| is_there(&counter.script));
+    let came = counter.onward.send(&counter.request, &counter.target, &|| {
+        if counter.time.steady() - begun >= FIRST {
+            counter.keep();
+        }
+        is_there(&counter.script)
+    });
     let ms = counter.time.steady() - begun;
     s.put(MS, ms)?;
     s.put(ANSWER, came.as_ref().map_or(0, |reply| reply.code))?;
@@ -122,10 +145,7 @@ fn hang_up(s: &mut Scope<'_>) -> Result<()> {
 }
 
 fn copy(s: &mut Scope<'_>) -> Result<()> {
-    let counter = counter(s)?;
-    let Some(Begun { id, from: Some(from), lines: Some(1..), .. }) = &counter.begun else { return Ok(()) };
-    let kept = counter.journal.copy(from, id, &counter.request.body, counter.time.clocks().wall).is_ok();
-    counter.now().copy = kept;
+    let kept = counter(s)?.keep();
     s.put(COPY, kept)
 }
 
@@ -134,7 +154,7 @@ fn ended(s: &mut Scope<'_>) -> Result<()> {
     let Some(begun) = counter.begun.clone() else { return Ok(()) };
     let now = counter.now();
     let (took, code) = now.came.as_ref().map_or((Took::NotSent, None), word);
-    let _ = counter.journal.note(&Entry::Done(Done { begun, took, code, ms: now.ms, copy: now.copy }));
+    let _ = counter.journal.note(&Entry::Done(Done { begun, took, code, ms: now.ms, copy: now.copy == Some(true) }));
     Ok(())
 }
 

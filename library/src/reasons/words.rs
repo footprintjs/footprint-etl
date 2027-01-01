@@ -58,11 +58,12 @@ list! {
         TwoAnswers = "two_answers", "there were two different numbers for it";
         TooOld = "too_old", "the number was too old";
         Ahead = "ahead", "the number carried a time that has not come yet";
-        OurError = "our_error", "one of our own steps broke";
+        OurError = "our_error", "something of our own did not work";
         OurTransform = "our_transform", "our own transform gave nothing for it";
         CutOff = "cut_off", "our program ended in the middle of this look";
         NoSignOfLife = "no_sign_of_life", "our program gave no sign of life";
         NotSaved = "not_saved", "the database did not take it";
+        NothingYet = "nothing_yet", "it has not come so far";
         NobodyAsked = "nobody_asked", "nobody asked at that time";
         Unknown = "unknown", "we do not know why";
     }
@@ -78,7 +79,7 @@ impl Why {
             Self::Unreadable | Self::Ahead => "invalid-data",
             Self::TwoAnswers => "ambiguous",
             Self::TooOld => "stale",
-            Self::OurError | Self::OurTransform | Self::CutOff | Self::NoSignOfLife | Self::NotSaved | Self::NobodyAsked | Self::Unknown => "not-collected",
+            Self::NothingYet | Self::OurError | Self::OurTransform | Self::CutOff | Self::NoSignOfLife | Self::NotSaved | Self::NobodyAsked | Self::Unknown => "not-collected",
         }
     }
 }
@@ -95,9 +96,12 @@ list! {
         SaidBusy = "said_busy", "the source said that the other side was too busy";
         SaidError = "said_error", "the source said that the other side answered with an error";
         ScriptFailed = "script_failed", "the source failed and did not say why";
+        NothingYet = "nothing_yet", "no whole round of it has come so far";
+        NoAnswerYet = "no_answer_yet", "the database has not answered so far";
 
         TooLong = "too_long", "the answer was longer than allowed";
         NoText = "no_text", "the answer was no text";
+        Packed = "packed", "it was packed, and we do not unpack it";
         NoLines = "no_lines", "there was no line of ours in it";
         NotThere = "not_there", "no line was about it";
         NoValue = "no_value", "a line was about it, but without this number";
@@ -113,6 +117,10 @@ list! {
         Silent = "silent", "the program ended without a goodbye, or the computer was off";
         Stopped = "stopped", "somebody stopped the program";
         Late = "late", "the look before took too long, or the computer slept";
+        DoorClosed = "door_closed", "our door was closed, so nothing could come";
+        DoorEnded = "door_ended", "our door broke in the middle of it, so nobody knows whether the database took it";
+        NotSentOn = "not_sent_on", "we could not send it on";
+        NotNoted = "not_noted", "we could not write down what came";
         OffTheList = "off_the_list", "it was not on the list";
         Disk = "disk", "the place of the database was in trouble";
         Lost = "lost", "it was saved once, but the database has lost it";
@@ -183,13 +191,18 @@ list! {
 }
 
 impl Kind {
+    /// There is no number, and still nobody has to do anything about it.
+    pub const fn is_calm(self) -> bool {
+        matches!(self, Self::NothingYet | Self::Packed)
+    }
     pub const fn place(self) -> Place {
         match self {
             Self::Limit | Self::StillHanging | Self::SaidNoAnswer | Self::SaidNoConnection | Self::SaidRefused | Self::SaidBusy | Self::SaidError
-            | Self::ScriptFailed => Place::TheCall,
-            Self::TooLong | Self::NoText | Self::NoLines | Self::NotThere | Self::NoValue | Self::NoNumber | Self::NoTime | Self::Different | Self::Old
+            | Self::ScriptFailed | Self::NothingYet | Self::NoAnswerYet => Place::TheCall,
+            Self::TooLong | Self::NoText | Self::Packed | Self::NoLines | Self::NotThere | Self::NoValue | Self::NoNumber | Self::NoTime | Self::Different | Self::Old
             | Self::AheadOfUs => Place::TheAnswer,
-            Self::Step | Self::NotStarted | Self::CutOff | Self::Silent | Self::Stopped | Self::Late | Self::OffTheList | Self::Disk | Self::Lost
+            Self::Step | Self::NotStarted | Self::CutOff | Self::Silent | Self::Stopped | Self::Late | Self::DoorClosed
+            | Self::DoorEnded | Self::NotSentOn | Self::NotNoted | Self::OffTheList | Self::Disk | Self::Lost
             | Self::Several | Self::TransformLeftOut | Self::TransformNewName | Self::TransformGaveNone | Self::TransformNotStarted | Self::TransformFailed
             | Self::TransformLimit | Self::TransformUnreadable => Place::OurProgram,
         }

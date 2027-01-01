@@ -55,6 +55,8 @@ pub enum Field {
     Number(i64),
     /// A transform of ours should have given one and did not. No source says this.
     NotMade,
+    /// It was packed, so nobody can see it.
+    Packed,
 }
 
 /// Why there was no answer. Whoever notices it says which of these it was.
@@ -74,6 +76,14 @@ pub enum Failure {
     Failed { code: Option<i64> },
     TooLong { most: i64 },
     NoText,
+    /// What came through the door was packed.
+    Packed,
+    /// It comes by itself, and it has not come so far.
+    NothingYet,
+    /// It would come by itself, but our door was closed.
+    DoorClosed,
+    /// It may have come, but we could not write it down: the error number of the system.
+    NotNoted { code: i64 },
     /// It could not even be started: the error number of the system.
     NotStarted { code: i64 },
 }
@@ -101,6 +111,10 @@ impl Failure {
             Self::Failed { .. } => Kind::ScriptFailed,
             Self::TooLong { .. } => Kind::TooLong,
             Self::NoText => Kind::NoText,
+            Self::Packed => Kind::Packed,
+            Self::NothingYet => Kind::NothingYet,
+            Self::DoorClosed => Kind::DoorClosed,
+            Self::NotNoted { .. } => Kind::NotNoted,
             Self::NotStarted { .. } => Kind::NotStarted,
         }
     }
@@ -112,7 +126,7 @@ impl Failure {
     pub fn gap(self, facts: Facts) -> Gap {
         let (code, facts) = match self {
             Self::Failed { code } => (code, facts),
-            Self::NotStarted { code } => (Some(code), facts),
+            Self::NotStarted { code } | Self::NotNoted { code } => (Some(code), facts),
             Self::SaidBusy { after: Some(after) } => (None, facts.with(Fact::ComeBackAfterS, after)),
             Self::TooLong { most } => (None, facts.with(Fact::MostBytes, most)),
             _ => (None, facts),

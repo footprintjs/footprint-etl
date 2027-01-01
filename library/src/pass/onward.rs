@@ -337,6 +337,16 @@ mod tests {
         assert!((1..4).contains(&begun.elapsed().as_secs()), "{:?}", begun.elapsed());
     }
 
+    /// Curl itself has to end in time. But when it hangs, too, nobody waits for it for ever.
+    #[test]
+    fn nobody_waits_for_a_curl_that_hangs() {
+        let hangs = Program { command: ["/bin/sh", "-c", "exec sleep 600"].map(Into::into).into(), ..curl() };
+        let to = Onward::new("http://127.0.0.1:1", hangs, Duration::from_secs(1), None).unwrap();
+        let begun = Instant::now();
+        assert_eq!(to.send(&request("POST", &[], b"a b=1"), "/write", &|| true).err().unwrap().took, Took::NoAnswer);
+        assert!(begun.elapsed() < Duration::from_secs(10), "{:?}", begun.elapsed());
+    }
+
     #[test]
     fn whatever_goes_wrong_has_its_own_word() {
         let no_reply = |to: &str, limit| onward(to, limit).send(&request("POST", &[], b"a"), "/", &|| true).err().unwrap();

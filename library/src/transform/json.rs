@@ -33,7 +33,7 @@ pub fn give(line: &Line, columns: &[Column]) -> Value {
     let values = columns.iter().zip(&line.values).filter_map(|(column, field)| {
         let value = match field {
             Field::NotThere => return None,
-            Field::NoNumber | Field::NotMade => Value::Null,
+            Field::NoNumber | Field::NotMade | Field::Packed => Value::Null,
             Field::Number(n) => shown(*n, column.decimals),
         };
         Some((column.name.clone(), value))

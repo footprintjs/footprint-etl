@@ -6,6 +6,7 @@ Create one of these files next to it to see what happens:
     refuse   it does not accept the login any more
     busy     it has too much to do
     slow     each answer takes three seconds
+    hang     it does not answer at all, until this file is gone
 """
 import json
 import os
@@ -23,6 +24,8 @@ class Database(BaseHTTPRequestHandler):
         body = self.rfile.read(int(self.headers["Content-Length"]))
         if os.path.exists("slow"):
             threading.Event().wait(3)
+        while os.path.exists("hang"):
+            threading.Event().wait(0.2)
         if os.path.exists("refuse"):
             return self.say(401, {"code": "unauthorized", "message": "unauthorized access"})
         if os.path.exists("busy"):

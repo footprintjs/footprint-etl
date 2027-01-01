@@ -5,6 +5,7 @@ use crate::screen::begin_the_loop;
 use crate::settings::App;
 use footprint_etl::door::system;
 use footprint_etl::pass::{Bad, Reply, header, listen, read};
+use footprint_etl::reasons::Kind;
 use serde_json::json;
 use state::State;
 use std::io::BufReader;
@@ -68,7 +69,7 @@ fn answer(stream: &TcpStream, at: SocketAddr, state: &Mutex<State>) {
                 "/" => page(),
                 "/now" => data(&state().now()),
                 "/source" => rest.parse().ok().and_then(|n| state().source(n)).map_or_else(|| Reply::plain(404, "no such source\n"), |found| data(&found)),
-                "/legend" => data(&footprint_etl::legend()),
+                "/legend" => data(&legend()),
                 _ => Reply::plain(404, "nothing here\n"),
             }
         }
@@ -77,6 +78,12 @@ fn answer(stream: &TcpStream, at: SocketAddr, state: &Mutex<State>) {
         reply.headers.push((name.into(), value.into()));
     }
     let _ = reply.write(stream, true);
+}
+fn legend() -> serde_json::Value {
+    let calm: Vec<&str> = Kind::ALL.iter().filter(|kind| kind.is_calm()).map(|kind| kind.word()).collect();
+    let mut legend = footprint_etl::legend();
+    legend["calm"] = json!(calm);
+    legend
 }
 fn page() -> Reply {
     let mut reply = Reply::plain(200, PAGE);

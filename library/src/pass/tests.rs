@@ -101,9 +101,10 @@ fn what_came_through_is_noted_with_what_came_of_it() {
         (Some("disks"), None, 12_000_000, "not_sent", Some(413), false),
     ]);
     let copies = copies(&copies_of(&open.folder.path("p"), "disks")).unwrap();
-    let texts: Vec<_> = copies.iter().map(|(_, path)| std::fs::read_to_string(path).unwrap()).collect();
+    let texts: Vec<_> = copies.iter().filter(|copy| !copy.is_packed).map(|copy| std::fs::read_to_string(&copy.path).unwrap()).collect();
     assert_eq!(texts, ["a b=1\n# a remark\n\n  c d=2", "r b=1", "s b=1"]);
-    assert_eq!(copies[0].0, all[0].begun.at);
+    assert_eq!((copies[0].came, copies[0].unit), (all[0].begun.at, Some(Unit::Billionths)));
+    assert_eq!(copies.iter().filter(|copy| copy.is_packed).count(), 1);
     // The login of the database is nowhere.
     let notes = std::fs::read_to_string(open.folder.path("p/passes.jsonl")).unwrap();
     assert!(!notes.contains("4711") && !notes.contains("Token"));
@@ -148,15 +149,18 @@ fn whoever_has_left_keeps_no_place() {
 fn when_our_own_notes_cannot_be_written_the_script_does_not_feel_it() {
     let base = Base::new(|_| OK.to_vec());
     let open = Open::to(&format!("http://{}", base.at), |_| ());
-    std::fs::rename(open.folder.path("p"), open.folder.path("away")).unwrap();
-    std::fs::write(open.folder.path("p"), "no folder any more").unwrap();
+    // The door makes its folder anew all the time, so it can take more than one try.
+    until("something is in the way", || {
+        let _ = std::fs::remove_dir_all(open.folder.path("p"));
+        std::fs::write(open.folder.path("p"), "no folder any more").is_ok()
+    });
     assert!(say(open.at, &save(WRITE, "a b=1")).starts_with(b"HTTP/1.1 204 No Content\r\n"));
     assert_eq!(base.came().len(), 1);
     // As soon as there is room again, the notes go on. That includes when we began.
     std::fs::remove_file(open.folder.path("p")).unwrap();
     say(open.at, &save(WRITE, "c d=2"));
     assert_eq!(done(&open, 1)[0].copy, true);
-    assert!(is_open(&open.folder.path("p")));
+    assert!(open_since(&open.folder.path("p")).is_some());
 }
 
 #[test]
@@ -198,6 +202,39 @@ fn a_slow_database_holds_up_only_the_script_that_waits_for_it() {
     open.end();
     assert_eq!(notes.news().len(), 2);
     assert!(slow.join().unwrap().starts_with(b"HTTP/1.1 204"));
+}
+
+/// The facts about the systems do not get old because the database hangs.
+#[test]
+fn while_the_database_lets_us_wait_the_copy_is_there_already() {
+    let base = Base::new(|_| {
+        std::thread::sleep(Duration::from_secs(4));
+        OK.to_vec()
+    });
+    let open = Open::to(&format!("http://{}", base.at), |_| ());
+    let (at, folder) = (open.at, copies_of(&open.folder.path("p"), "disks"));
+    let script = std::thread::spawn(move || say(at, &save(WRITE, "a b=1")));
+    until("there is a copy", || copies(&folder).is_ok_and(|all| all.len() == 1));
+    let mut notes = open.notes();
+    assert!(notes.news().is_empty() && notes.in_the_middle().count() == 1 && !script.is_finished());
+    assert!(script.join().unwrap().starts_with(b"HTTP/1.1 204"));
+    assert!(done(&open, 1)[0].copy);
+    assert_eq!(copies(&folder).unwrap().len(), 1);
+}
+
+/// Whoever connects has to say what he wants. Otherwise the connection ends.
+#[test]
+fn nobody_holds_the_door_without_a_word() {
+    let base = Base::new(|_| OK.to_vec());
+    let open = Open::to(&format!("http://{}", base.at), |_| ());
+    let begun = Instant::now();
+    assert_eq!(say(open.at, b""), b"");
+    // One letter after the other is no way to keep it either.
+    let mut slow = std::net::TcpStream::connect(open.at).unwrap();
+    while slow.write_all(b"P").is_ok() && begun.elapsed() < Duration::from_secs(20) {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(begun.elapsed() < Duration::from_secs(10), "{:?}", begun.elapsed());
 }
 
 #[test]

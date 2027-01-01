@@ -562,7 +562,8 @@ Its rules:
    request that could be read in two ways, 413 for one that is too large, and 403 for a page in a browser. None of these requests goes on
    to the database, and none of them leaves a copy.
    Why the last one: any page from anywhere can send something to this computer with the browser of somebody here.
-3. **The database first, then the script, then we.** A full disk of ours costs us a fact, and the database nothing.
+3. **The database first, then the script, then we.** A full disk of ours costs us a fact, and the database nothing. Only while the
+   database lets us wait for more than a second do we make our copy meanwhile.
 4. **We never send anything twice.** Whether a script tries again is its own business.
 5. **The login is in no file, in no record, in no message and in no command line.** And the door never adds one. An address of the
    database with a login in it is refused, because then everybody who comes without a login would get this one.
@@ -571,12 +572,18 @@ Its rules:
 7. **Half of something never looks whole.** We can be killed at any moment, and curl goes on with what it has until then. So curl hears the
    length of the body before the body, and then the database sees that a part is missing. And the last one of its orders is the
    only one that allows it to speak to anybody, so half of the orders do nothing.
-8. **A place is for a request that somebody waits for.** 64 go through at the same time. Whoever connects has 10 seconds to say what he
+8. **We look at ourselves before we blame somebody.** When nothing comes, there are four who can be the reason: the script, the
+   database, our closed door, and our folder in which nobody can write. So our door and our folder are asked first. After the door opens
+   again, a script has its full time before it counts as late.
+9. **A round is what belongs together.** A script can send its lines in many parts, so everything that comes shortly after one another is
+   one round, but never longer than nine tenths of its rhythm. Parts can overlap, and the one that came first can be done last. So the
+   order in which they came decides, and not the order in which they were noted. Only a clock that was set back changes that.
+10. **A place is for a request that somebody waits for.** 64 go through at the same time. Whoever connects has 10 seconds to say what he
    wants. When a script leaves, we wait for the database for 10 more seconds, and then we leave, too.
 
 Two sources come of it, and they are sources like any other, so all the rules about reasons hold for them. `arrives` has the newest line
 of everybody, each with its own time. When a script stops, its lines get old, and that is the reason. `database takes NAME` has how it went
-with the database. Both depend only on what lies on the disk, so a new start changes nothing.
+with the database at the last round that is over. Both depend only on what lies on the disk, so a new start changes nothing.
 
 Why we use the computer's own `curl`: many databases speak `https`, and a library for that would be the largest thing in this program.
 It costs the start of one small program for each request.
@@ -598,7 +605,8 @@ stop the collecting. It asks for the newest state once a second. It answers only
 from elsewhere can read it with somebody's browser. The page loads nothing from anywhere.
 
 **Red wins:** whatever is wrong now is red wherever it is shown, and has its reason in words. **One cause is one trouble:** when a script
-does not come, its missing numbers stand under it, and not beside it.
+does not come, its missing numbers stand under it, and not beside it. A database that does not answer is a trouble of the database, and
+not of each script that waits for it. What has not come so far, right after the beginning, is no trouble.
 
 What it does not have: the four answers of a person (ask again now, leave it alone, it is gone for good, I know about it), and the
 flowchart of a look that went wrong. The rule for the answers, when they come: the loop never waits for a person. Only the sick source waits.

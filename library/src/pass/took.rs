@@ -26,6 +26,10 @@ impl Took {
             _ => Self::Broken,
         }
     }
+    /// Then neither the script nor the database has done anything wrong.
+    pub fn is_our_doing(self) -> bool {
+        matches!(self, Self::NotSent | Self::CutOff)
+    }
     /// The same among the reasons for a missing number.
     pub fn kind(self) -> Option<crate::reasons::Kind> {
         use crate::reasons::Kind;
@@ -35,8 +39,9 @@ impl Took {
             Self::Busy => Kind::SaidBusy,
             Self::NotUnderstood | Self::Broken | Self::Unreadable => Kind::SaidError,
             Self::NoConnection => Kind::SaidNoConnection,
-            Self::NoAnswer | Self::CutOff => Kind::SaidNoAnswer,
-            Self::NotSent => Kind::ScriptFailed,
+            Self::NoAnswer => Kind::SaidNoAnswer,
+            Self::CutOff => Kind::DoorEnded,
+            Self::NotSent => Kind::NotSentOn,
         })
     }
 }
@@ -44,13 +49,15 @@ impl Took {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::reasons::Kind;
 
     #[test]
     fn each_number_of_the_database_has_one_meaning() {
         let took = [200, 204, 299, 300, 302, 400, 401, 403, 404, 413, 422, 429, 500, 503].map(|code| Took::from_code(code).word());
         assert_eq!(took, ["yes", "yes", "yes", "error", "error", "not_understood", "not_allowed", "not_allowed", "not_understood", "not_understood", "not_understood", "busy", "error", "busy"]);
         assert!(Took::ALL.iter().all(|took| took.kind().is_none() == (*took == Took::Yes)));
-        // In these two nobody knows whether it was taken.
-        assert_eq!([Took::NoAnswer, Took::CutOff].map(Took::kind), [Some(crate::reasons::Kind::SaidNoAnswer); 2]);
+        // In the first two nobody knows whether it was taken. The last two are our own doing.
+        assert_eq!([Took::NoAnswer, Took::CutOff, Took::NotSent].map(Took::kind), [Some(Kind::SaidNoAnswer), Some(Kind::DoorEnded), Some(Kind::NotSentOn)]);
+        assert_eq!(Took::ALL.iter().filter(|took| took.is_our_doing()).count(), 2);
     }
 }

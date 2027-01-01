@@ -1,9 +1,11 @@
 //! The settings of the door between somebody's own scripts and their database.
 use super::OneProgram;
 use footprint_etl::adapters::Program;
-use footprint_etl::pass::{Onward, Rhythm, is_script, is_this_computer};
+use footprint_etl::pass::{AtTheDoor, Onward, Rhythm, is_script, is_this_computer};
+use footprint_etl::time::RealTime;
 use serde::Deserialize;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 
 #[derive(Deserialize)]
@@ -37,6 +39,8 @@ struct OneScript {
     /// How often its own timer starts it.
     every_s: i64,
 }
+/// In seconds. Whoever means more has written something else.
+const A_YEAR: i64 = 366 * 86_400;
 fn pass() -> PathBuf {
     "pass".into()
 }
@@ -72,8 +76,10 @@ impl OnePass {
             if scripts.iter().any(|(other, _)| *other == name) {
                 return Err(say(&format!("the script {name:?} is there twice")));
             }
-            let every = every_s.checked_mul(1000).filter(|every| *every > 0).ok_or_else(|| say(&format!("the script {name:?} needs the seconds between two of its starts")))?;
-            scripts.push((name, Rhythm(every)));
+            if !(1..=A_YEAR).contains(&every_s) {
+                return Err(say(&format!("the script {name:?} needs the seconds between two of its starts, and at most a year")));
+            }
+            scripts.push((name, Rhythm(every_s * 1000)));
         }
         let curl = match self.curl {
             Some(program) => program.ready(folder)?,
@@ -91,6 +97,9 @@ impl OnePass {
             curl,
         };
         passing.onward().map_err(|why| say(&why))?;
+        if ["/write", "/query"].iter().any(|end| passing.database.trim_end_matches('/').ends_with(end)) {
+            return Err(say("the address of the database ends before \"/write\" or \"/api/v2/write\". The script adds that itself"));
+        }
         if passing.is_its_own_database() {
             return Err(say("the database has our own address. It needs the one that stood in the scripts until now"));
         }
@@ -100,6 +109,9 @@ impl OnePass {
 impl Passing {
     pub fn onward(&self) -> Result<Onward, String> {
         Onward::new(&self.database, self.curl.clone(), self.limit, self.certificate.clone())
+    }
+    pub fn at_the_door(&self, script: &str, rhythm: Rhythm) -> AtTheDoor {
+        AtTheDoor { folder: self.folder.clone(), script: script.into(), rhythm, time: Arc::new(RealTime::default()) }
     }
     pub fn rhythm(&self, script: &str) -> Option<Rhythm> {
         self.scripts.iter().find(|(name, _)| name == script).map(|(_, rhythm)| *rhythm)
@@ -138,8 +150,8 @@ mod tests {
     fn whatever_cannot_work_is_refused_and_no_message_shows_the_login() {
         let why = |name: &str, value: Value| with(|pass| pass[name] = value).err().unwrap_or_default();
         for (name, value) in [
-            ("database", json!("me:secret@db")), ("database", json!("https://me:secret@db.example:8086/influx")), ("database", json!("http://localhost:1/x")), ("limit_s", json!(0)), ("keep_s", json!(0)), ("most_mb", json!(0)),
-            ("scripts", json!([{"name": "a/b", "every_s": 1}])), ("scripts", json!([{"name": "a", "every_s": 0}])),
+            ("database", json!("me:secret@db")), ("database", json!("https://me:secret@db.example:8086/influx")), ("database", json!("http://localhost:1/x")), ("database", json!("http://db:8086/api/v2/write")), ("database", json!("http://db:8086/write/")), ("limit_s", json!(0)), ("keep_s", json!(0)), ("most_mb", json!(0)),
+            ("scripts", json!([{"name": "a/b", "every_s": 1}])), ("scripts", json!([{"name": "a", "every_s": 0}])), ("scripts", json!([{"name": "a", "every_s": 9_223_372_036_854_775_807_i64}])),
             ("scripts", json!([{"name": "a", "every_s": 1}, {"name": "a", "every_s": 1}])), ("curl", json!({"command": []})),
         ] {
             let why = why(name, value);

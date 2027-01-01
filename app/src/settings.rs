@@ -7,7 +7,6 @@ mod pass;
 use footprint_etl::adapters::{Arrived, Delivered, Format, Notices, Program, RowsFile, Says, Script, TellProgram, TransformProgram};
 use footprint_etl::ask::{Age, Failure, InTime, Source};
 use footprint_etl::look::{Asking, Ports, Rows, Settings};
-use footprint_etl::pass::copies_of;
 use footprint_etl::reasons::Kind;
 use footprint_etl::shape::{self, Keep, Shape, Things};
 use footprint_etl::tell::{Message, Patience, Tell};
@@ -214,7 +213,7 @@ pub struct App {
     pub transforms: Vec<Transforms>,
     pub pass: Option<Passing>,
     /// The names of those sources that arrive, each with its script and its line.
-    pub arriving: Vec<(String, String, String)>,
+    pub arriving: Vec<Arriving>,
     pub more_sources: Option<PathBuf>,
     pub show: Option<String>,
     tell: Arc<dyn Tell>,
@@ -226,9 +225,14 @@ pub struct Wanted {
     pub show: bool,
 }
 pub fn wanted(path: &Path) -> Result<Wanted, String> {
-    let all: serde_json::Value = understand(&text_of(path)?, path)?;
-    let pass = all.get("pass").filter(|pass| !pass.is_null()).map(|pass| OnePass::deserialize(pass).map_err(|e| format!("in \"pass\": {e}")));
-    Ok(Wanted { pass: pass.transpose()?.map(|pass| pass.ready(&folder_of(path)?)).transpose()?, show: all.get("show").is_some_and(|show| !show.is_null()) })
+    /// Nothing else of the file is looked at.
+    #[derive(Deserialize)]
+    struct Parts {
+        pass: Option<OnePass>,
+        show: Option<serde::de::IgnoredAny>,
+    }
+    let Parts { pass, show } = understand(&text_of(path)?, path)?;
+    Ok(Wanted { pass: pass.map(|pass| pass.ready(&folder_of(path)?)).transpose()?, show: show.is_some() })
 }
 fn text_of(path: &Path) -> Result<Vec<u8>, String> {
     std::fs::read(path).map_err(|e| format!("the settings {} cannot be read: {}", path.display(), e.kind()))
@@ -236,21 +240,35 @@ fn text_of(path: &Path) -> Result<Vec<u8>, String> {
 fn folder_of(path: &Path) -> Result<PathBuf, String> {
     Ok(std::path::absolute(path).map_err(|e| e.kind().to_string())?.parent().unwrap_or(Path::new("/")).to_owned())
 }
+/// Where the lines of a script go.
+pub struct Arriving {
+    pub source: String,
+    pub script: String,
+    /// The name that its lines begin with, and the fields that are read.
+    pub line: String,
+    pub fields: Vec<String>,
+}
 pub fn read(path: &Path) -> Result<App, String> {
+    read_with(path, None)
+}
+/// `instead`: another file in the place of `more_sources`, to see whether it would work.
+pub fn read_with(path: &Path, instead: Option<&Path>) -> Result<App, String> {
     let file: File = understand(&text_of(path)?, path)?;
     let folder = folder_of(path)?;
     let (mut shapes, mut asking, mut sources, mut transforms) = (vec![], vec![], Vec::<Arc<dyn Source>>::new(), vec![]);
     let pass = file.pass.map(|pass| pass.ready(&folder)).transpose()?;
     let more_sources = file.more_sources.map(|path| folder.join(path));
     let mut all = file.sources;
-    if let Some(path) = more_sources.as_ref().filter(|path| path.exists()) {
+    if let Some(path) = instead.or(more_sources.as_deref()).filter(|path| path.exists()) {
         let text = std::fs::read(path).map_err(|e| format!("the sources {} cannot be read: {}", path.display(), e.kind()))?;
         all.extend(understand::<Vec<OneSource>>(&text, path)?);
     }
     let mut arriving = vec![];
     for source in all {
         let name = source.name.clone();
-        arriving.extend(source.arrives.iter().map(|script| (name.clone(), script.clone(), source.line.clone())));
+        let values = source.values.iter().map(|v| v.field.as_ref().unwrap_or(&v.name));
+        let fields: Vec<String> = values.chain(source.reads.iter().map(|r| r.field.as_ref().unwrap_or(&r.name))).cloned().collect();
+        arriving.extend(source.arrives.iter().map(|script| Arriving { source: name.clone(), script: script.clone(), line: source.line.clone(), fields: fields.clone() }));
         let (shape, how, source, changes) = one_source(source, file.pace_s, &folder, pass.as_ref()).map_err(|e| format!("in the source {name:?}: {e}"))?;
         shapes.push(shape);
         asking.push(how);
@@ -261,7 +279,7 @@ pub fn read(path: &Path) -> Result<App, String> {
     for (pass, script, rhythm) in pass.iter().flat_map(|pass| pass.scripts.iter().map(move |(script, rhythm)| (pass, script, *rhythm))) {
         shapes.push(Delivered::shape(script));
         asking.push(Asking { limit: for_files(file.pace_s), tries: 1, pause: 0, age: Age { oldest: rhythm.oldest(), ahead: 60_000 } });
-        sources.push(Arc::new(Delivered::new(&pass.folder, script, rhythm)));
+        sources.push(Arc::new(Delivered::new(pass.at_the_door(script, rhythm))));
         transforms.push(Transforms::default());
     }
     // The looks wait a fifth of their pace for a program, but not more than two seconds. A file has it at once.
@@ -379,7 +397,7 @@ fn one_source(source: OneSource, pace_s: i64, folder: &Path, pass: Option<&Passi
         (None, Some(script)) if has_no_codes => {
             let pass = pass.ok_or("it arrives, but there is no \"pass\" in the settings")?;
             let rhythm = pass.rhythm(script).ok_or_else(|| format!("no script {script:?} is in \"pass\""))?;
-            Some((copies_of(&pass.folder, script), rhythm))
+            Some(pass.at_the_door(script, rhythm))
         }
         (None, Some(_)) => return Err("what arrives has no exit codes".into()),
         _ => return Err("it needs either a program or the script that it arrives from".into()),
@@ -389,7 +407,7 @@ fn one_source(source: OneSource, pace_s: i64, folder: &Path, pass: Option<&Passi
         (None, Some(_)) => for_files(pace_s),
         (None, None) => return Err("its program needs a limit, \"limit_ms\"".into()),
     };
-    let oldest = source.oldest_s.map_or(door.as_ref().map_or(600_000, |(_, rhythm)| rhythm.oldest()), |s| s.saturating_mul(1000));
+    let oldest = source.oldest_s.map_or(door.as_ref().map_or(600_000, |from| from.rhythm.oldest()), |s| s.saturating_mul(1000));
     let asking = Asking {
         limit,
         tries: source.tries,
@@ -420,7 +438,7 @@ fn one_source(source: OneSource, pace_s: i64, folder: &Path, pass: Option<&Passi
     let values = source.values.into_iter().map(|v| shape::Value { name: v.name, what: v.what, unit: v.unit, decimals: v.decimals }).collect();
     let script: Arc<dyn Source> = match (source.program, door) {
         (Some(program), _) => Arc::new(Script { program: program.ready(folder)?, format, exit_codes, most_bytes: source.most_bytes }),
-        (None, Some((copies, rhythm))) => Arc::new(Arrived::new(copies, format, rhythm)),
+        (None, Some(from)) => Arc::new(Arrived::new(from, format)),
         (None, None) => return Err("it has no program".into()),
     };
     Ok((shape::Source { name: source.name, things, values }, asking, script, transforms(columns, source.transforms, folder)?))
@@ -476,6 +494,20 @@ mod tests {
         let app = read(&path);
         std::fs::remove_file(&path).unwrap();
         app
+    }
+
+    /// Somebody can write a login where it does not belong. No message repeats what stands in the file.
+    #[test]
+    fn a_slip_around_the_door_is_told_without_what_stands_there() {
+        let path = std::env::temp_dir().join(format!("footprint-etl-settings-{}-door", std::process::id()));
+        for pass in [json!("geheim"), json!({"geheim": 1}), json!({"listen": "127.0.0.1:1", "database": "http://db", "scripts": [], "keep_s": "geheim"})] {
+            std::fs::write(&path, json!({"pass": pass}).to_string()).unwrap();
+            let why = [wanted(&path).err().unwrap(), read(&path).err().unwrap()];
+            assert!(why.iter().all(|why| !why.contains("geheim")), "{why:?}");
+        }
+        std::fs::write(&path, json!({"pass": null, "show": "127.0.0.1:1", "other": 1}).to_string()).unwrap();
+        assert!(wanted(&path).is_ok_and(|wanted| wanted.pass.is_none() && wanted.show));
+        std::fs::remove_file(&path).unwrap();
     }
 
     /// Without the upper end, a look every eight hours would wait more than an hour for a mail program that hangs.

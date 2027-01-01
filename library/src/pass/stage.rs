@@ -1,5 +1,5 @@
 //! For the checks: an invented database that remembers what came, and a script that saves something.
-use super::{Door, Journal, Notes, Onward, Request, listen, read};
+use super::{Door, Journal, Notes, Onward, Request, Rhythm, listen, read};
 use crate::adapters::Program;
 use crate::scratch::Scratch;
 use crate::time::RealTime;
@@ -55,7 +55,7 @@ impl Open {
         let mut door = Door {
             scripts: vec!["disks".into()],
             most_bytes: 10_000_000,
-            journal: Arc::new(Journal::open(&folder.path("p"), 3_600_000).unwrap()),
+            journal: Arc::new(Journal::open(&folder.path("p"), 3_600_000, &[("disks".into(), Rhythm(300_000))]).unwrap()),
             onward: Arc::new(Onward::new(base, curl(), Duration::from_secs(5), None).unwrap()),
             time: Arc::new(RealTime::default()),
             record: None,
@@ -79,6 +79,10 @@ impl Open {
 impl Drop for Open {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Relaxed);
+        // As long as it lives, it makes its folder anew.
+        if let Some(life) = self.life.take() {
+            let _ = life.join();
+        }
     }
 }
 

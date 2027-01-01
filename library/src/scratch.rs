@@ -1,6 +1,8 @@
 //! For tests: a folder of its own that is gone afterwards, and dice that fall the same way each time.
+use crate::time::{Clocks, Time};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicI64, AtomicU32, Ordering};
 
 pub struct Scratch(PathBuf);
 impl Scratch {
@@ -18,6 +20,27 @@ impl Drop for Scratch {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
     }
+}
+
+/// A clock that shows what the check wants.
+pub struct StandsStill(AtomicI64);
+impl StandsStill {
+    pub fn at(wall: i64) -> Arc<Self> {
+        Arc::new(Self(wall.into()))
+    }
+    pub fn set(&self, wall: i64) {
+        self.0.store(wall, Ordering::Relaxed);
+    }
+}
+impl Time for StandsStill {
+    fn clocks(&self) -> Clocks {
+        let now = self.0.load(Ordering::Relaxed);
+        Clocks { wall: now, steady: now, awake: now, boot: "b".into() }
+    }
+    fn steady(&self) -> i64 {
+        self.0.load(Ordering::Relaxed)
+    }
+    fn sleep(&self, _: i64) {}
 }
 
 pub struct Dice(u64);

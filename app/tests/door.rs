@@ -260,3 +260,53 @@ fn a_source_that_arrives_needs_its_script() {
     assert!(why(&|s| { s.as_object_mut().unwrap().remove("arrives"); s["program"] = json!({"command": ["x"]}); }).contains("limit_ms"));
     assert!(why(&|_| ()).contains("\"looks\": false"));
 }
+
+/// A file that does not work would keep the looks and the page from starting.
+#[test]
+fn learning_never_leaves_something_that_does_not_work() {
+    let (base, _) = database();
+    let (folder, door, _) = ready(base);
+    let _pass = Running(folder.program(&["pass", "etl/settings.json"]).stdout(Stdio::null()).spawn().unwrap());
+    until("the door is open", || TcpStream::connect(door).is_ok());
+    let many: Vec<String> = (0..2001).map(|n| format!("job,id=n{n} cpu=1,wait=2")).collect();
+    save(door, &many.join("\n")).unwrap();
+    let learn = || folder.says(&["learn", "etl/settings.json"]);
+    let sources = folder.0.join("etl/sources.json");
+    // These come and go, and without this file there is no place for their rows.
+    folder.settings(|s| drop(s.as_object_mut().unwrap().remove("rows")));
+    until("it is refused", || learn().1.contains("nothing was changed, because the sources would not work"));
+    assert_eq!(std::fs::read_dir(folder.0.join("etl")).unwrap().filter(|file| file.as_ref().unwrap().file_name().to_string_lossy().starts_with("sources")).count(), 0);
+    folder.settings(|s| s["rows"] = json!("rows.db"));
+    assert!(learn().1.contains("\"job\" has 2001 things"));
+    let found: Value = serde_json::from_slice(&std::fs::read(&sources).unwrap()).unwrap();
+    assert_eq!(found[0]["things"], json!({"come_and_go": {"most": 100, "by": [["cpu"], ["wait"]]}}));
+    assert!(folder.says(&["health", "etl/settings.json"]).1.contains("\"runs\": false"));
+    // The same lines with one more number later. What somebody has looked over stays as it is.
+    save(door, "job,id=n1 cpu=1,wait=2,disk=3").unwrap();
+    until("it tells of the new number", || learn().1.contains("\"job\" also has disk"));
+    assert_eq!(serde_json::from_slice::<Value>(&std::fs::read(&sources).unwrap()).unwrap(), found);
+}
+
+/// The script is not guilty when the database hangs, and the database is not guilty when our door is closed.
+#[test]
+fn the_screen_and_the_facts_blame_the_right_one() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = listener.local_addr().unwrap();
+    // It takes everything and never says a word.
+    std::thread::spawn(move || listener.incoming().map_while(Result::ok).collect::<Vec<_>>());
+    let (folder, door, screen) = ready(base);
+    let begin = |name: &str| Running(folder.program(&[name, "etl/settings.json"]).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap());
+    let (pass, _run, _show) = (begin("pass"), begin("run"), begin("show"));
+    until("the door is open", || TcpStream::connect(door).is_ok());
+    let now = || data(screen, "/now");
+    let why = || now()["sources"][0]["came"]["seen"]["kind"].clone();
+    until("nothing has come", || why() == "nothing_yet" && now()["troubles"] == 0 && now()["scripts"][0]["state"] == "waiting");
+    let mut script = TcpStream::connect(door).unwrap();
+    script.write_all(b"POST /from/disks/api/v2/write HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 5\r\n\r\na b=1").unwrap();
+    until("the database lets it wait", || now()["scripts"][0]["state"] == "hangs" && why() == "no_answer_yet" && now()["troubles"] == 1);
+    drop(pass);
+    until("the door is closed", || now()["scripts"][0]["state"] == "closed" && now()["door"]["open"] == false);
+    let _pass = begin("pass");
+    until("the door says that it was cut off", || now()["scripts"][0]["rounds"][0]["ours"] == true);
+    until("and the facts say it, too", || why() == "door_ended");
+}

@@ -1,5 +1,6 @@
 //! The lines that a script prints, in the format of InfluxDB:
 //! `name,label=value,label=value field=1i,field="some text" time`
+use crate::pass::Unit;
 use crate::ask::{Answer, Failure, Field, Line, Stamp, number};
 use crate::reasons::Kind;
 use std::borrow::Cow;
@@ -32,7 +33,11 @@ const BETWEEN: &str = " / ";
 impl Format {
     /// Everything that the text says. When it says nothing about any thing, but why, then that is the answer.
     pub fn read(&self, text: &[u8]) -> Result<Answer, Failure> {
-        let (lines, said) = self.lines(text)?;
+        self.read_in(text, None)
+    }
+    /// The same, when somebody has said in which unit its times are.
+    pub fn read_in(&self, text: &[u8], unit: Option<Unit>) -> Result<Answer, Failure> {
+        let (lines, said) = self.lines(text, unit)?;
         match said {
             Some(why) if lines.is_empty() => Err(why),
             // Together with numbers it is one more line that is about nothing we know.
@@ -42,10 +47,10 @@ impl Format {
     }
     /// What a script said that failed.
     pub fn said(&self, text: &[u8]) -> Option<Failure> {
-        self.lines(text).ok()?.1
+        self.lines(text, None).ok()?.1
     }
 
-    fn lines(&self, text: &[u8]) -> Result<(Vec<Line>, Option<Failure>), Failure> {
+    fn lines(&self, text: &[u8], unit: Option<Unit>) -> Result<(Vec<Line>, Option<Failure>), Failure> {
         let (mut lines, mut said) = (vec![], None);
         let (mut is_text, mut is_something) = (false, false);
         for line in text.split(|byte| *byte == b'\n') {
@@ -78,13 +83,13 @@ impl Format {
             let thing = self.thing(&parts);
             match (why, &self.says) {
                 (Some(kind), Some(says)) if thing == Thing::Nobody => said = said.or(says.failure(kind, &parts)),
-                _ => lines.push(self.line(&parts, thing, why)),
+                _ => lines.push(self.line(&parts, thing, why, unit)),
             }
         }
         if is_something && !is_text { Err(Failure::NoText) } else { Ok((lines, said)) }
     }
 
-    fn line(&self, parts: &Parts, thing: Thing, why: Option<Kind>) -> Line {
+    fn line(&self, parts: &Parts, thing: Thing, why: Option<Kind>, unit: Option<Unit>) -> Line {
         let is_name = |label: &str| self.thing_from.iter().any(|l| *l == plain(label));
         let is_said = |label: &str| self.says.as_ref().is_some_and(|s| s.field == plain(label));
         let mut others: Vec<_> = parts.labels.iter().filter(|(label, _)| !is_name(label) && !is_said(label)).map(|(label, value)| format!("{label}={value}")).collect();
@@ -97,7 +102,7 @@ impl Format {
         Line {
             thing: if let Thing::Named(name) = thing { name.into() } else { "".into() },
             series: (!others.is_empty()).then(|| others.join(",").into()),
-            time: parts.time.map_or(Stamp::None, |t| moment(t).map_or(Stamp::Unreadable, Stamp::At)),
+            time: parts.time.map_or(Stamp::None, |t| moment(t, unit).map_or(Stamp::Unreadable, Stamp::At)),
             why,
             values: self.fields.iter().map(value).collect(),
         }
@@ -178,10 +183,13 @@ fn is_pair((name, value): &(&str, &str)) -> bool {
     !name.is_empty() && !value.is_empty()
 }
 
-/// Seconds, or thousandths, millionths or billionths of them. For any time of our days the length of the
-/// number says which. The answer: thousandths of a second.
-fn moment(text: &str) -> Option<i64> {
+/// Seconds, or thousandths, millionths or billionths of them. When nobody says which, the length of the number does, for any time of
+/// our days. The answer: thousandths of a second.
+fn moment(text: &str, unit: Option<Unit>) -> Option<i64> {
     let time = text.parse::<i64>().ok()?;
+    if let Some(unit) = unit {
+        return unit.thousandths(time);
+    }
     match time.unsigned_abs() {
         ..100_000_000_000 => time.checked_mul(1000),
         ..100_000_000_000_000 => Some(time),
@@ -268,9 +276,9 @@ mod tests {
     #[test]
     fn the_time_may_be_in_four_units() {
         for text in ["1798621200", "1798621200000", "1798621200000000", "1798621200000000000"] {
-            assert_eq!(moment(text), Some(1_798_621_200_000), "{text}");
+            assert_eq!(moment(text, None), Some(1_798_621_200_000), "{text}");
         }
-        assert_eq!((moment("1.5"), moment("")), (None, None));
+        assert_eq!((moment("1.5", None), moment("", None)), (None, None));
     }
 
     #[test]

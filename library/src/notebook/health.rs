@@ -30,7 +30,8 @@ explained! {
 /// So many troubles are listed.
 const LISTED: usize = 20;
 
-/// How many troubles each source has right now: the source itself, or something in it. Nobody is left out here.
+/// How many troubles each source has right now: the source itself, or something in it. All of them, but not those that nobody has to
+/// do anything about.
 pub fn troubles_by_source(notebook: &Path) -> std::io::Result<BTreeMap<String, usize>> {
     let notes: Notes = NotebookFile::read(notebook)?.text.and_then(|text| serde_json::from_slice(&text).ok()).unwrap_or_default();
     Ok(notes.troubles_by_source())
@@ -52,7 +53,7 @@ impl Notes {
     }
     fn troubles_by_source(&self) -> BTreeMap<String, usize> {
         let mut all = BTreeMap::new();
-        for open in self.troubles() {
+        for open in self.troubles().filter(|open| !open.trouble.kind.is_calm()) {
             *all.entry(about(open).source).or_default() += 1;
         }
         all

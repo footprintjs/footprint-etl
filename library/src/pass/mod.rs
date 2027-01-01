@@ -10,17 +10,21 @@ mod http;
 mod journal;
 mod onward;
 mod rounds;
+mod silence;
 #[cfg(test)]
 pub(crate) mod stage;
 #[cfg(test)]
 mod tests;
 mod took;
+mod unit;
 pub use chart::pass;
 pub use http::{Bad, Length, Reply, Request, header, is_from_a_page, is_this_computer, read};
-pub use journal::{Begun, Done, Entry, Journal, Notes, copies, copies_of, is_open};
+pub use journal::{Begun, Done, Entry, Copy, Journal, Notes, copies, copies_of, open_since};
 pub use onward::{NoReply, Onward};
 pub use rounds::{Rhythm, Round, Rounds};
+pub use silence::AtTheDoor;
 pub use took::Took;
+pub use unit::Unit;
 
 use crate::time::Time;
 use chart::{Counter, lines, options};
@@ -81,6 +85,7 @@ impl Door {
             let script = match accepted {
                 Ok((script, _)) => script,
                 Err(_) => {
+                    self.journal.tend();
                     crate::door::system::has_something(listener, Duration::from_millis(200));
                     continue;
                 }

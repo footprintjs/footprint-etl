@@ -68,8 +68,10 @@ class Database:
                     outer.halves -= 1
                 number = self.path.rsplit("n=", 1)[-1]
                 with outer.lock:
-                    outer.came.setdefault(number, []).append((self.command, self.path, sorted((k.lower(), v) for k, v in self.headers.items() if k.lower() not in OF_THE_CONNECTION), sum_of(body)))
+                    outer.came.setdefault(number, []).append((self.command, self.path, sorted((k, v) for k, v in self.headers.items() if k.lower() not in OF_THE_CONNECTION), sum_of(body)))
                 code, text, headers = answer(int(number), body)
+                # Some databases need long.
+                time.sleep(4 if int(number) % 149 == 7 else 0)
                 if code is None:
                     self.close_connection = True
                     return
@@ -118,7 +120,7 @@ def answer(number, body):
     dice = random.Random(number * 7919)
     code = dice.choice([204] * 12 + [200, 400, 401, 404, 413, 422, 429, 500, 503, None])
     text = b"" if code in (204, None) else json.dumps({"code": "invalid", "message": f"{len(body)} bytes \u00e4 {dice.random()}"}).encode() + dice.randbytes(dice.choice([0, 5, 70_000]))
-    return code, text, [("X-Influxdb-Version", "2.7"), ("Retry-After", str(number % 60)), ("X-Odd", 'a"b\\c;  d')]
+    return code, text, [("X-Influxdb-Version", "2.7"), ("Retry-After", str(number % 60)), ("X-Odd", 'a"b\\c;  d'), ("x-tWice", "1"), ("x-tWice", "2")]
 
 
 SIGNS = ["a", "B", "7", "\\ ", "\\,", "\\=", "-", "_", "\u00e4", "\u4e2d", "'", "#", "%", "$", "@", "&", "?", "\U0001f600"]
@@ -138,7 +140,10 @@ def request(number):
     dice = random.Random(number)
     kind = dice.choice(["lines"] * 8 + ["bytes", "nothing", "question"])
     body = {"lines": lambda: lines(dice, dice.choice([1, 3, 50, 500, 5000])), "bytes": lambda: dice.randbytes(dice.choice([1, 1000, 200_000])), "nothing": lambda: b"", "question": lambda: None}[kind]()
-    headers = {"Authorization": 'Token an-invented"login\\==', "Content-Type": "text/plain; charset=utf-8", "User-Agent": "an-invented-script/1", "Accept": "*/*", "Accept-Encoding": "gzip, deflate", "X-Empty": ""}
+    if number % 71 == 3:
+        # More than one piece of anything in between.
+        kind, body = "bytes", dice.randbytes(9_000_000)
+    headers = {"Authorization": 'Token an-invented"login\\==', "Content-Type": "text/plain; charset=utf-8", "User-Agent": "an-invented-script/1", "Accept": "*/*", "Accept-Encoding": "gzip, deflate", "X-Empty": "", "x-oDD-Name": "1"}
     if dice.random() < 0.3:
         del headers["Content-Type"], headers["User-Agent"], headers["Accept"]
     path = dice.choice(["/api/v2/write?org=a%20b&bucket=c/d&precision=ns", "/write?db=x&p=[1-3]{a,b}", "/../odd//path?x=%00"])
@@ -157,7 +162,7 @@ def send(port, before, one):
             link.request(method, before + path, body=body, headers=headers)
         reply = link.getresponse()
         text = reply.read()
-        return reply.status, reply.reason, sorted((k.lower(), v) for k, v in reply.getheaders() if k.lower() not in OF_THE_CONNECTION), text
+        return reply.status, reply.reason, sorted((k, v) for k, v in reply.getheaders() if k.lower() not in OF_THE_CONNECTION), text
     except (OSError, http.client.HTTPException):
         return "no answer"
     finally:
@@ -247,8 +252,8 @@ def killed(program, folder):
             taken += 1
             if heard[0] != 204 or came != [body]:
                 wrong.append(f"{number}: the script heard {heard[0]}, and the database has it {len(came)} times")
-        elif any(one != body for one in came):
-            wrong.append(f"{number}: the database has only a part of it")
+        elif any(one != body for one in came) or len(came) > 1:
+            wrong.append(f"{number}: the database has only a part of it, or it twice")
     # Whatever had begun and has no end was cut off. The notes may not say that it went well.
     notes = [json.loads(line) for line in (Path(folder) / "pass" / "passes.jsonl").read_text().splitlines() if line.endswith("}")]
     done = {note["done"]["id"] for note in notes if "done" in note}
