@@ -68,7 +68,7 @@ pub fn listen(at: &str) -> Result<TcpListener, String> {
         return Err(format!("{} can be reached from other computers. Only 127.0.0.1 and the like are allowed", IpAddr::from(at.ip())));
     }
     TcpListener::bind(at).map_err(|error| match error.kind() {
-        ErrorKind::AddrInUse => format!("another program listens at {at} already"),
+        ErrorKind::AddrInUse => format!("another program listens at {at} already. Our settings can name another port"),
         kind => format!("nobody can listen at {at}: {kind}"),
     })
 }

@@ -9,7 +9,8 @@ use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 
 const LISTEN: &str = "127.0.0.1:8087";
-const SHOW: &str = "127.0.0.1:8088";
+/// Not 8088 or 8089: InfluxDB 1 listens there itself.
+const SHOW: &str = "127.0.0.1:8090";
 /// More things than this are kept as such that come and go: each hour has one sum for all, and only the last day has each of them.
 const MOST_LEARNED: usize = 2000;
 /// Of those that come and go, the first 100 by each of so many numbers get a row of their own at each look.
@@ -43,7 +44,7 @@ pub fn setup(folder: &Path, database: &str, scripts: &[&str]) -> Result<(), Stri
     std::fs::create_dir_all(folder).map_err(about)?;
     // What is there already stays as it is.
     let mut file = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&path).map_err(|error| match error.kind() {
-        ErrorKind::AlreadyExists => format!("{} is there already, and it stays as it is", path.display()),
+        ErrorKind::AlreadyExists => format!("{} is there already, and it stays as it is. For one more script, write it into \"scripts\" there, and start \"up\" again", path.display()),
         _ => about(error),
     })?;
     file.write_all(format!("{settings:#}\n").as_bytes()).map_err(about)?;
@@ -51,8 +52,14 @@ pub fn setup(folder: &Path, database: &str, scripts: &[&str]) -> Result<(), Stri
         // We have just made it, and it does not work.
         let _ = std::fs::remove_file(&path);
     })?;
-    answer(format_args!("\nStart it:   footprint-etl up {}\nLook at it: http://{SHOW}\n", path.display()))?;
+    answer(format_args!("\nStart it:   footprint-etl up {}\nLook at it: http://{SHOW}\n", typed(&path)))?;
     addresses(&app)
+}
+/// A path as it has to be typed, also with a space in it.
+fn typed(path: &Path) -> String {
+    let path = path.display().to_string();
+    let is_plain = path.bytes().all(|b| b.is_ascii_alphanumeric() || b"/._-+".contains(&b));
+    if is_plain { path } else { format!("'{}'", path.replace('\'', "'\\''")) }
 }
 /// What changes in the scripts, and how everything is as before again.
 pub fn addresses(app: &App) -> Result<(), String> {

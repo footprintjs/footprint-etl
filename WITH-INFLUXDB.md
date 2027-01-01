@@ -52,37 +52,53 @@ through a browser. To build it yourself: [`README.md`](README.md#try-it).
 
 ## Try it with an invented database
 
-It needs `python3` for the invented database and the invented script. Each of these in a window of its own, and in each one first
-`cd` into the folder of the program and the `export` from above:
+It needs `python3` for the invented database and the invented script. The database, `up` and the script each need a window of their own, and
+in each one first `cd` into the folder of the program and the `export` from above:
 
 ```bash
 cp -R app/example-door /tmp/etl-door && cd /tmp/etl-door && python3 database.py 18086 taken.lines
 ```
 
 ```bash
-cd /tmp/etl-door && footprint-etl setup etl http://127.0.0.1:18086 disks=5 && footprint-etl up etl/settings.json
+cd /tmp/etl-door && footprint-etl setup etl http://127.0.0.1:18086 disks=5
+```
+
+```bash
+cd /tmp/etl-door && footprint-etl up etl/settings.json
 ```
 
 ```bash
 cd /tmp/etl-door && DATABASE_URL=http://127.0.0.1:8087/from/disks python3 script.py disks 5
 ```
 
-Open <http://127.0.0.1:8088>. After the first lines have come, let it learn what is in them. Then end `up` with Ctrl-C and start it
-again. The door is closed for that moment, and a script that comes just then cannot save:
+Open <http://127.0.0.1:8090>. After the first lines have come, let it learn what is in them:
 
 ```bash
 cd /tmp/etl-door && footprint-etl learn etl/settings.json
 ```
 
-Now cause some trouble, and look at the page: `touch refuse` (the database refuses the login), `touch hang` (it does not
-answer any more), `touch disks.half` (one system is not in
-the lines), `touch disks.stop` (the script does not come any more). `rm` ends it again.
+Then end `up` with Ctrl-C and start it again with the same line (`up`, not `setup`). The door is closed for that moment, and a script that
+comes just then cannot save.
+
+Now cause some trouble in the folder `/tmp/etl-door`, and look at the page. It can take 20 seconds until it shows:
+
+| Type this | What happens |
+|---|---|
+| `touch refuse` | the database refuses the login |
+| `touch hang` | the database does not answer any more |
+| `touch disks.half` | one system is not in the lines |
+| `touch disks.stop` | the script does not come any more |
+
+`rm` and the same name ends it again. At the end Ctrl-C in all windows, and delete `/tmp/etl-door`.
 
 ## With your own
 
-Begin with **one script that matters little**, and if you can, with a test bucket.
+Begin with **one script that matters little**, and if you can, with a test bucket. Read [what you should know
+before](#what-you-should-know-before) first: while this does not run, that script cannot save.
 
-1. Say where your database is, and how often each script runs, in seconds. The address is the one that stands in the scripts now.
+1. Say where your database is, and how often the script runs, in seconds. The address is the one that stands in the script now, but only up to
+   the port: `http://your-influxdb:8086`, and nothing after it. `disks` is a name that you choose. Do it in a place where `etl`, the folder
+   that it makes, can stay. Not inside the folder of the program, because a new version brings a new one.
 
    ```bash
    footprint-etl setup etl http://your-influxdb:8086 disks=300
@@ -94,6 +110,9 @@ Begin with **one script that matters little**, and if you can, with a test bucke
    footprint-etl up etl/settings.json
    ```
 
+   It listens at the ports 8087 (for the scripts) and 8090 (the page), only for this computer. When it says that another program listens there
+   already, write another port into `etl/settings.json`: `"listen"` is the one for the scripts, `"show"` the one for the page.
+
 3. Write the new address into the settings of this script, in the place where the old one stands. Some scripts have a host and a port
    instead of one address. Then host and port are `127.0.0.1` and `8087`, and `/from/disks` has to stand in front of the path
    (`/from/disks/api/v2/write`). Without it everything still goes to your database, but there are no facts about it. `footprint-etl addresses
@@ -102,7 +121,7 @@ Begin with **one script that matters little**, and if you can, with a test bucke
 
 4. When the script has come once or twice, let footprint-etl learn what is in its lines, look over `etl/sources.json`, and start `up` again.
    Whoever comes at our next look after that is expected from then on. So start `up` soon after `learn`: a system that stops coming in
-   between is not missed by anybody.
+   between is not missed by anybody. While `up` starts again, the script cannot save. So do it right after it has come.
    When nothing comes, compare the name at the end of the address with the one in the settings: for a name that we do not know everything
    still goes to your database, but there are no facts about it.
 
@@ -114,7 +133,14 @@ Begin with **one script that matters little**, and if you can, with a test bucke
    InfluxDB 3 guesses the unit from the length of the number. For the address `/api/v3/write_lp` we do the same. For the older ones
    (`/write`, `/api/v2/write`) we take billionths of a second, as InfluxDB 1 and 2 do.
 
-5. Look at your tool. It has to show what it always showed. Then take the next script.
+5. Look at your tool. It has to show what it always showed.
+
+6. **The next script:** write it into `"scripts"` in `etl/settings.json`, beside the first one, and start `up` again. (`setup` is only for
+   the beginning.) Then go on with step 3. `footprint-etl addresses etl/settings.json` shows its new address, too.
+
+   ```json
+   "scripts": [{"name": "disks", "every_s": 300}, {"name": "clients", "every_s": 60}]
+   ```
 
 **Going back:** write the old address into the settings of the script again. That is all. Nothing in your database has to be repaired.
 **To take it away:** first all old addresses, then end `up` (or take the service away, as its file says), and delete the two folders: the one

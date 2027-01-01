@@ -276,7 +276,8 @@ fn setting_up_changes_nothing_that_is_there_and_shows_no_login() {
     let path = folder.0.join("etl/settings.json");
     assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
     let before = std::fs::read(&path).unwrap();
-    assert!(!setup(&["http://other", "disks=5"]).0);
+    let (well, said) = setup(&["http://other", "disks=5"]);
+    assert!(!well && said.contains("For one more script, write it into \"scripts\" there"), "{said}");
     assert_eq!(std::fs::read(&path).unwrap(), before);
     // Nor does a slip in the address at which we listen. A service would write it into its log at every start.
     folder.settings(|settings| settings["pass"]["listen"] = json!("me:geheim@127.0.0.1:8087"));
@@ -286,6 +287,30 @@ fn setting_up_changes_nothing_that_is_there_and_shows_no_login() {
     let (well, text) = folder.says(&["service", "etl/settings.json"]);
     assert!(well && text.contains("etl/settings.json"));
     assert!(folder.says(&["learn", "etl/settings.json"]).1.contains("nothing has come so far"));
+}
+
+#[test]
+fn what_setup_says_can_be_typed_as_it_stands() {
+    let folder = Folder::new();
+    for name in ["etl", "my facts", "it's $HOME"] {
+        let (well, said) = folder.says(&["setup", name, "http://db.example:8086", "disks=300"]);
+        let typed = said.lines().find_map(|line| line.strip_prefix("Start it:   footprint-etl up ")).unwrap_or_else(|| panic!("{well} {said}"));
+        let read = Command::new("sh").args(["-c", &format!("printf %s {typed}")]).output().unwrap();
+        assert_eq!(String::from_utf8(read.stdout).unwrap(), format!("{name}/settings.json"));
+        assert!(name != "etl" || typed == "etl/settings.json");
+    }
+}
+
+#[test]
+fn one_more_script_can_come_later() {
+    let (base, _) = database();
+    let (folder, door, _) = ready(base);
+    folder.settings(|settings| settings["pass"]["scripts"].as_array_mut().unwrap().push(json!({"name": "clients", "every_s": 5})));
+    let _up = folder.up();
+    let send = |script: &str| say(door, &format!("POST /from/{script}/api/v2/write HTTP/1.1\r\nHost: {door}\r\nContent-Length: 20\r\n\r\nload,host=n1 value=1")).is_some_and(|said| said.starts_with("HTTP/1.1 204"));
+    until("a line of the new one comes through", || send("clients"));
+    until("its copy is there", || folder.says(&["learn", "etl/settings.json"]).1.contains("clients: \"load\" has 1 things") || folder.0.join("etl/sources.json").exists());
+    assert!(std::fs::read_to_string(folder.0.join("etl/sources.json")).unwrap().contains("\"clients\""));
 }
 
 #[test]
