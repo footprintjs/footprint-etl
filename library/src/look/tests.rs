@@ -1179,3 +1179,17 @@ fn a_book_that_cannot_be_opened_at_the_start_stops_nothing() {
     assert_eq!(world.rows(&[]), [row(0, "disk"), row(30, "1")]);
     assert_eq!(world.messages(), [row(0, "database_begins"), row(30, "database_over")]);
 }
+
+/// The page asks since when our last look knows something. A look that broke before it asked anybody knows nothing.
+#[test]
+fn only_a_look_that_asked_somebody_says_when_our_last_look_was() {
+    let world = little(vec![Box::new(good)]);
+    let mut one = world.open(100).unwrap();
+    let looked = |one: &Collector| one.desk.pocket().notes.looked;
+    looks(&mut one, 1);
+    let first = looked(&one).unwrap();
+    half_a_look(&mut one, |flow| flow.then(crate::steps::step("end", super::after::how_did_it_end)).then(crate::steps::step("who", super::after::who_is_missing)));
+    assert_eq!(looked(&one), Some(first));
+    looks(&mut one, 1);
+    assert_eq!(looked(&one), Some(first + 20));
+}

@@ -8,7 +8,7 @@ use footprint_etl::pass::{Done, Is, Notes, Opened, Rhythm, Round, Rounds};
 use footprint_etl::shape::Things;
 use footprint_etl::time::{RealTime, Time, Wall};
 use serde_json::{Value, json};
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -18,6 +18,8 @@ const ROUNDS: usize = 30;
 const THINGS: usize = 200;
 /// However many windows ask, the files are read once in this time.
 const FRESH: Duration = Duration::from_millis(500);
+/// So long after a sleep the door has given its next sign.
+const WAKES: Duration = Duration::from_secs(5);
 
 pub struct State<'a> {
     app: &'a App,
@@ -26,6 +28,8 @@ pub struct State<'a> {
     scripts: Vec<(String, Rhythm, Rounds)>,
     /// What came without a name of ours, since this screen began.
     strangers: usize,
+    /// Since when this screen sees no sign of life of an open door.
+    quiet: Option<Instant>,
     last: Option<(Instant, Value)>,
 }
 impl<'a> State<'a> {
@@ -37,6 +41,7 @@ impl<'a> State<'a> {
             notes: app.pass.as_ref().map(|pass| Notes::of(&pass.folder)),
             scripts: scripts.map(|(name, rhythm)| (name.clone(), *rhythm, Rounds::new(*rhythm, ROUNDS))).collect(),
             strangers: 0,
+            quiet: None,
             last: None,
         }
     }
@@ -55,6 +60,11 @@ impl<'a> State<'a> {
         let pass = self.app.pass.as_ref();
         let door = pass.map(|pass| Opened::of(&pass.folder));
         let is = door.as_ref().map_or(Is::Closed, |door| door.is);
+        let is_quiet = door.as_ref().is_some_and(|door| is == Is::Open && door.is_silent(clocks.wall));
+        self.quiet = is_quiet.then(|| self.quiet.unwrap_or_else(Instant::now));
+        let cannot_write = is_quiet && pass.zip(self.scripts.first()).is_some_and(|(pass, (name, rhythm, _))| pass.at_the_door(name, *rhythm).cannot_keep().is_some());
+        // Right after the computer slept, its next sign is only still to come.
+        let no_sign = cannot_write || self.quiet.is_some_and(|since| since.elapsed() > WAKES);
         // When the door is closed, nobody waits there any more. And while we cannot write, nobody knows how long ago it ended.
         let is_lost = is != Is::Open || pass.is_some_and(|pass| self.scripts.iter().any(|(name, rhythm, _)| self.waits_long(name, *rhythm, clocks.wall) && pass.at_the_door(name, *rhythm).cannot_keep().is_some()));
         let waits = |name: &str| self.notes.iter().flat_map(Notes::in_the_middle).filter(|begun| !is_lost && begun.from.as_deref() == Some(name)).map(|begun| begun.at).collect::<Vec<_>>();
@@ -63,10 +73,11 @@ impl<'a> State<'a> {
         let value = json!({
             "now": clocks.wall,
             "pace_s": self.app.settings.pace,
-            "door": pass.map(|pass| json!({"open": is == Is::Open, "hidden": matches!(is, Is::Hidden(_)), "listen": pass.listen, "database": pass.database, "strangers": self.strangers})),
-            "scripts": self.scripts.iter().map(|(name, rhythm, rounds)| script(name, *rhythm, rounds, &waits(name), door.as_ref(), look.at, clocks.wall)).collect::<Vec<_>>(),
+            "door": pass.map(|pass| json!({"open": is == Is::Open, "hidden": matches!(is, Is::Hidden(_)), "no_sign": no_sign, "cannot_write": cannot_write, "listen": pass.listen, "database": pass.database, "strangers": self.strangers})),
+            "scripts": self.scripts.iter().map(|(name, rhythm, rounds)| script(name, *rhythm, rounds, &waits(name), door.as_ref().map(|door| (door, no_sign)), look.at, clocks.wall)).collect::<Vec<_>>(),
             "collector": health.map_or_else(|error| json!({"unreadable": error.kind().to_string()}), |health| json!(health)),
             "troubles": look.troubles.values().map(Vec::len).sum::<usize>(),
+            "the_first_of_them": look.the_first_of_them,
             "sources": self.sources(&look),
         });
         self.last = Some((Instant::now(), value.clone()));
@@ -100,14 +111,17 @@ impl<'a> State<'a> {
             };
             Some(all.iter().map(about).collect::<Vec<_>>())
         });
-        let troubles = |name: &str| look.troubles.get(name).map_or(&[][..], Vec::as_slice);
+        let troubles = |name: &str| {
+            let mut all = BTreeMap::<_, usize>::new();
+            look.troubles.get(name).into_iter().flatten().for_each(|(kind, since)| *all.entry((*since, kind.word())).or_default() += 1);
+            all.into_iter().map(|((since, kind), n)| json!({"kind": kind, "since": since, "n": n})).collect::<Vec<_>>()
+        };
         let line = |(n, source): (usize, &footprint_etl::shape::Source)| json!({
             "name": source.name,
             "script": at_the_door(&source.name),
             "database_for": about_the_database(&source.name),
             "expected": if let Things::Listed(names) = &source.things { Some(names.len()) } else { None },
-            "troubles": troubles(&source.name).len(),
-            "kinds": troubles(&source.name).iter().map(|kind| kind.word()).collect::<BTreeSet<_>>(),
+            "troubles": troubles(&source.name),
             "came": came.as_ref().and_then(|came| came[n].0.clone()),
             "not_taken": came.as_ref().and_then(|came| came[n].1.as_ref()).map(|found| found["value"].clone()),
         });
@@ -139,14 +153,23 @@ fn beside(path: &Path, ending: &str) -> PathBuf {
 
 /// It did not come for too long, or the database let it wait for too long. That is over, and our last look was before that. So what our
 /// facts say about it is no news any more.
-fn is_back(rhythm: Rhythm, rounds: &Rounds, looked: Option<i64>) -> bool {
-    let is_new = |round: &Round| looked.is_some_and(|at| round.until >= at * 1000);
+fn is_back(rhythm: Rhythm, rounds: &Rounds, is_new: &dyn Fn(&Round) -> bool) -> bool {
     let after_a_pause = rounds.all.iter().zip(rounds.all.iter().skip(1)).any(|(before, round)| is_new(round) && round.from - before.until > rhythm.oldest());
     after_a_pause || rounds.all.iter().any(|round| is_new(round) && round.slowest > rhythm.together())
 }
-/// `waits`: when those came that still wait for an answer. `looked`: in which second our last look began.
-fn script(name: &str, rhythm: Rhythm, rounds: &Rounds, waits: &[i64], door: Option<&Opened>, looked: Option<i64>, now: i64) -> Value {
+/// When it should have come next, as far as our last look could know. What was missing before that is not missing because it does not
+/// come. Nothing: no round is known from before that look.
+fn was_due(rhythm: Rhythm, rounds: &Rounds, is_new: &dyn Fn(&Round) -> bool) -> Option<i64> {
+    let before = rounds.all.iter().rev().find(|round| !is_new(round));
+    // Those that were before the oldest one may only be forgotten.
+    let known = before.or(rounds.all.front().filter(|_| rounds.all.len() >= ROUNDS))?;
+    Some(known.until + rhythm.0 - rhythm.0 / 10)
+}
+/// `door`: and whether it is open and gives no sign of life. `waits`: when those came that still wait for an answer. `looked`: in which second our last look began.
+fn script(name: &str, rhythm: Rhythm, rounds: &Rounds, waits: &[i64], door: Option<(&Opened, bool)>, looked: Option<i64>, now: i64) -> Value {
+    let (door, no_sign) = door.map_or((None, false), |(door, no_sign)| (Some(door), no_sign));
     let last = rounds.all.back();
+    let is_new = |round: &Round| looked.is_some_and(|at| round.until >= at * 1000);
     // Whoever waits for the database has come.
     let came = last.map(|round| round.until).into_iter().chain(waits.iter().copied()).max();
     let silent = came.map(|at| now - at);
@@ -160,6 +183,8 @@ fn script(name: &str, rhythm: Rhythm, rounds: &Rounds, waits: &[i64], door: Opti
         _ if oldest > Some(rhythm.together()) => "hangs",
         None if came.is_none() && is_late(door.and_then(|door| door.expected(name))) => "never",
         None => "waiting",
+        // It may have come, and the door could not write that down.
+        Some(_) if no_sign && silent > Some(rhythm.oldest()) => "hidden",
         Some(_) if is_late(came) => "late",
         // The door was closed for a part of it, so it needs its time until it comes again.
         Some(_) if silent > Some(rhythm.oldest()) => "reopened",
@@ -168,7 +193,7 @@ fn script(name: &str, rhythm: Rhythm, rounds: &Rounds, waits: &[i64], door: Opti
         Some(_) => "fine",
     };
     json!({
-        "name": name, "every_s": rhythm.0 / 1000, "late_after_s": rhythm.oldest() / 1000, "state": state, "is_back": state == "fine" && is_back(rhythm, rounds, looked),
+        "name": name, "every_s": rhythm.0 / 1000, "late_after_s": rhythm.oldest() / 1000, "state": state, "is_back": state == "fine" && is_back(rhythm, rounds, &is_new), "was_due": was_due(rhythm, rounds, &is_new),
         "waits": waits.len(), "waits_s": oldest.map(|ms| ms.max(0) / 1000),
         "silent_s": silent.map(|ms| ms.max(0) / 1000),
         "rounds": rounds.all.iter().map(round).collect::<Vec<_>>(),
@@ -215,7 +240,7 @@ mod tests {
             let begun = Begun { id: at.to_string(), from: None, at: *at, lines: Some(1), bytes: 1 };
             rounds.add(Done { begun, took: *took, code: None, ms: 0, copy: true });
         }
-        script("x", RHYTHM, &rounds, waits, Some(door), None, now)["state"].as_str().unwrap().to_owned()
+        script("x", RHYTHM, &rounds, waits, Some((door, false)), None, now)["state"].as_str().unwrap().to_owned()
     }
 
     #[test]
@@ -239,7 +264,7 @@ mod tests {
             let begun = Begun { id: at.to_string(), from: None, at, lines: Some(3), bytes: 1 };
             rounds.add(Done { begun, took, code: None, ms, copy: true });
         }
-        let all = script("x", RHYTHM, &rounds, &[], Some(&open), None, 10);
+        let all = script("x", RHYTHM, &rounds, &[], Some((&open, false)), None, 10);
         let round = &all["rounds"][0];
         assert_eq!(["count", "lines", "not_taken", "slowest_ms"].map(|name| round[name].as_i64()), [Some(2), Some(3), Some(1), Some(70)]);
         assert_eq!((&round["means"], &round["ours"]), (&json!(Took::Busy.says()), &json!(false)));
@@ -255,6 +280,14 @@ mod tests {
         assert_eq!([120_000, 120_001].map(|now| of(&again, now)), ["reopened", "late"]);
         let for_a_moment = door("moment", &[(0, 31_000), (31_500, 32_000)], true);
         assert_eq!(of(&for_a_moment, 32_000), "late", "it was late before that");
+        // It is open and gives no sign of life. So nobody knows whether anybody came.
+        let quiet = |passes: &[(i64, Took)], now: i64| {
+            let mut rounds = Rounds::new(RHYTHM, 5);
+            passes.iter().for_each(|(at, took)| rounds.add(Done { begun: Begun { id: at.to_string(), from: None, at: *at, lines: Some(1), bytes: 1 }, took: *took, code: None, ms: 0, copy: true }));
+            script("x", RHYTHM, &rounds, &[], Some((&door("quiet", &[(0, 10_000)], true), true)), None, now)["state"].clone()
+        };
+        assert_eq!([30_000, 30_001, 900_000].map(|now| quiet(&[(0, Took::Yes)], now)), ["fine", "hidden", "hidden"]);
+        assert_eq!(quiet(&[], 90_000), "waiting");
     }
 
     /// It comes again, and our next look is still to come. Then what we wrote down before is no trouble any more.
@@ -267,7 +300,7 @@ mod tests {
                 let begun = Begun { id: at.to_string(), from: None, at: *at, lines: Some(1), bytes: 1 };
                 rounds.add(Done { begun, took: *took, code: None, ms: *ms, copy: true });
             }
-            script("x", rhythm, &rounds, &[], Some(&open), Some(looked), 62_000)["is_back"] == true
+            script("x", rhythm, &rounds, &[], Some((&open, false)), Some(looked), 62_000)["is_back"] == true
         };
         let paused = [(0, 5, Took::Yes), (60_000, 5, Took::Yes)];
         assert_eq!([55, 60, 61].map(|looked| is_back(&paused, looked)), [true, true, false]);
@@ -277,5 +310,23 @@ mod tests {
         // It comes as always, or it is refused.
         assert!(!is_back(&[(40_000, 5, Took::Yes), (50_000, 5, Took::Yes), (60_000, 5, Took::Yes)], 45));
         assert!(!is_back(&[(0, 5, Took::Yes), (60_000, 5, Took::Busy)], 55));
+    }
+
+    /// Only what began when it should have come can come from its silence.
+    #[test]
+    fn since_when_it_was_missed() {
+        let open = door("due", &[(0, 62_000)], true);
+        let was_due = |ends: &[i64], looked: Option<i64>| {
+            let mut rounds = Rounds::new(RHYTHM, ROUNDS);
+            for at in ends {
+                rounds.add(Done { begun: Begun { id: at.to_string(), from: None, at: *at, lines: Some(1), bytes: 1 }, took: Took::Yes, code: None, ms: 0, copy: true });
+            }
+            script("x", RHYTHM, &rounds, &[], Some((&open, false)), looked, 62_000)["was_due"].as_i64()
+        };
+        // A tenth earlier than its rhythm says: nobody comes to the thousandth.
+        assert_eq!([Some(25), Some(35), None].map(|looked| was_due(&[10_000, 20_000, 30_000], looked)), [Some(29_000), Some(39_000), Some(39_000)], "our last look knew nothing of the third one");
+        assert_eq!([was_due(&[], Some(25)), was_due(&[30_000], Some(25))], [None, None]);
+        let many: Vec<i64> = (1..=ROUNDS as i64 + 5).map(|n| n * 10_000).collect();
+        assert_eq!(was_due(&many, Some(25)), Some(69_000), "what came before the oldest one is only forgotten");
     }
 }

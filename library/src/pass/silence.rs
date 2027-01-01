@@ -66,11 +66,15 @@ impl AtTheDoor {
         }
         self.cannot_keep()
     }
-    /// Could the door write something down here? Nobody knows that without trying it.
+    /// Could the door write something down here: its copies, and its own signs of life? Nobody knows that without trying it.
     pub fn cannot_keep(&self) -> Option<Failure> {
-        let path = self.folder.join("copies").join(".try");
-        let end = fs::File::create(&path).and_then(|mut file| file.write_all(&[0; 4096]));
-        let _ = fs::remove_file(path);
+        let tries = |folder: PathBuf| {
+            let path = folder.join(".try");
+            let end = fs::File::create(&path).and_then(|mut file| file.write_all(&[0; 4096]));
+            let _ = fs::remove_file(path);
+            end
+        };
+        let end = tries(self.folder.join("copies")).and_then(|()| tries(self.folder.clone()));
         end.err().map(|error| Failure::NotNoted { code: Some(error.raw_os_error().unwrap_or(0).into()) })
     }
 }
@@ -140,6 +144,19 @@ mod tests {
         std::os::unix::fs::symlink(&way, path).unwrap();
         let came = std::thread::spawn(move || fs::read(way).unwrap().len());
         assert_eq!((stage.at(10).cannot_keep(), came.join().unwrap()), (None, 4096));
+    }
+
+    /// The copies work, and the door cannot write its signs of life. Then it is not the sleep of a computer.
+    #[test]
+    fn a_door_that_cannot_sign_was_not_closed() {
+        let stage = Stage(Scratch::new("silence-sign"));
+        let _journal = stage.opens(0, 10);
+        let mode = |mode| fs::set_permissions(stage.0.path("p"), fs::Permissions::from_mode(mode)).unwrap();
+        mode(0o500);
+        let says = (stage.at(10).cannot_keep(), stage.at(60_000).is_our_doing(10));
+        mode(0o700);
+        let refused = Some(Failure::NotNoted { code: Some(13) });
+        assert_eq!(says, (refused.clone(), refused));
     }
 
     /// This file takes nothing, like a disk that is full. Only Linux has it.

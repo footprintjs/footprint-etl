@@ -5,7 +5,7 @@ use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
@@ -79,12 +79,18 @@ fn get(at: SocketAddr, path: &str) -> Option<String> {
 fn data(at: SocketAddr, path: &str) -> Value {
     get(at, path).and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default()
 }
-/// It takes everything, and remembers the lines of each request.
 fn database() -> (SocketAddr, Arc<Mutex<Vec<String>>>) {
+    let (at, came, _) = database_that_can_hang();
+    (at, came)
+}
+/// It takes everything, and remembers the lines of each request. When it hangs, it says nothing any more.
+fn database_that_can_hang() -> (SocketAddr, Arc<Mutex<Vec<String>>>, Arc<AtomicBool>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let (at, came) = (listener.local_addr().unwrap(), Arc::<Mutex<Vec<String>>>::default());
-    let theirs = came.clone();
+    let (theirs, hangs) = (came.clone(), Arc::new(AtomicBool::new(false)));
+    let still = hangs.clone();
     std::thread::spawn(move || {
+        let mut waiting = vec![];
         for mut stream in listener.incoming().map_while(Result::ok) {
             let (mut text, mut piece) = (vec![], [0; 4096]);
             // Each request of these checks is small, and says how long it is.
@@ -93,6 +99,10 @@ fn database() -> (SocketAddr, Arc<Mutex<Vec<String>>>) {
                 let length = |head: &str| head.lines().find_map(|line| line.strip_prefix("Content-Length: ")?.parse::<usize>().ok()).unwrap_or(0);
                 if let Some((_, body)) = heard.split_once("\r\n\r\n").filter(|(head, body)| body.len() >= length(head)) {
                     theirs.lock().unwrap().push(body.into());
+                    if still.load(Ordering::Relaxed) {
+                        waiting.push(stream);
+                        break;
+                    }
                     let _ = stream.write_all(b"HTTP/1.1 204 No Content\r\n\r\n");
                     break;
                 }
@@ -103,7 +113,7 @@ fn database() -> (SocketAddr, Arc<Mutex<Vec<String>>>) {
             }
         }
     });
-    (at, came)
+    (at, came, hangs)
 }
 /// A folder that was set up with the commands, and with ports that nobody else has.
 fn ready(base: SocketAddr) -> (Folder, SocketAddr, SocketAddr) {
@@ -351,6 +361,10 @@ fn the_screen_and_the_facts_blame_the_right_one() {
     until("and the facts say it, too", || why() == "door_ended");
 }
 
+/// What is wrong with the first source.
+fn kinds(now: &Value) -> Vec<String> {
+    now["sources"][0]["troubles"].as_array().into_iter().flatten().map(|t| t["kind"].as_str().unwrap().to_owned()).collect()
+}
 /// Finding: after a single pause the page said for hours that all was well, whatever was missing.
 #[test]
 fn a_pause_that_is_over_hides_nothing_after_our_next_look() {
@@ -366,13 +380,72 @@ fn a_pause_that_is_over_hides_nothing_after_our_next_look() {
     let _running = folder.up();
     let now = || data(screen, "/now");
     let comes = |lines: &str| until("it is saved", || save(door, lines).is_some_and(|heard| heard.contains(" 204 ")));
-    until("everybody is there", || { comes(all); now()["sources"][0]["came"]["value"] == 3 && now()["sources"][0]["troubles"] == 0 });
-    until("it pauses, and our look sees that", || now()["sources"][0]["kinds"] == json!(["old"]));
+    until("everybody is there", || { comes(all); now()["sources"][0]["came"]["value"] == 3 && now()["sources"][0]["troubles"] == json!([]) });
+    until("it pauses, and our look sees that", || kinds(&now()) == ["old"]);
     let is_back = || now()["scripts"][0]["is_back"] == true;
     // From now on it comes again, and one of the three does not.
-    until("only one is missing", || { comes("load,node=a cpu=1\nload,node=b cpu=2"); now()["sources"][0]["came"]["value"] == 2 && now()["sources"][0]["kinds"] == json!(["old"]) });
+    until("only one is missing", || { comes("load,node=a cpu=1\nload,node=b cpu=2"); now()["sources"][0]["came"]["value"] == 2 && kinds(&now()) == ["old"] });
     let since = Instant::now();
     until("we have looked since then", || { comes("load,node=a cpu=1\nload,node=b cpu=2"); !is_back() });
     assert!(since.elapsed() < Duration::from_secs(5), "{:?}", since.elapsed());
     assert_eq!((&now()["scripts"][0]["state"], &now()["troubles"]), (&json!("fine"), &json!(1)));
+}
+
+/// Finding: what was missing for itself was blamed on a database that hung later, or excused as soon as the script had come again.
+#[test]
+fn a_silence_is_not_the_cause_of_what_was_missing_before() {
+    let (base, _, hangs) = database_that_can_hang();
+    let (folder, door, screen) = ready(base);
+    folder.settings(|s| s["pass"]["scripts"][0]["every_s"] = json!(1));
+    let running = folder.up();
+    until("the door is open", || TcpStream::connect(door).is_ok());
+    save(door, "load,node=a cpu=1\nload,node=b cpu=2\nload,node=c cpu=3").unwrap();
+    until("there is a copy", || folder.says(&["learn", "etl/settings.json"]).1.contains("\"load\" has 3 things"));
+    drop(running);
+    let _running = folder.up();
+    let now = || data(screen, "/now");
+    let (all, two) = ("load,node=a cpu=1\nload,node=b cpu=2\nload,node=c cpu=3", "load,node=a cpu=1\nload,node=b cpu=2");
+    // Whoever is there at a look is expected from then on.
+    until("everybody is there", || save(door, all).is_some() && now()["sources"][0]["came"]["value"] == 3);
+    until("one is missing", || save(door, two).is_some() && now()["sources"][0]["came"]["value"] == 2 && kinds(&now()) == ["old"]);
+    let since = |now: &Value| now["sources"][0]["troubles"][0]["since"].as_i64().unwrap();
+    let first = since(&now());
+    for _ in 0..6 {
+        save(door, two).unwrap();
+        sleep(Duration::from_millis(500));
+    }
+    // And now the database hangs.
+    hangs.store(true, Ordering::Relaxed);
+    let mut script = TcpStream::connect(door).unwrap();
+    script.write_all(format!("POST /from/disks/api/v2/write HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: {}\r\n\r\n{two}", two.len()).as_bytes()).unwrap();
+    until("the database lets it wait", || now()["scripts"][0]["state"] == "hangs");
+    let seen = now();
+    assert_eq!(since(&seen), first, "{seen}");
+    assert!(first * 1000 < seen["scripts"][0]["was_due"].as_i64().unwrap(), "{seen}");
+    // The facts are saved a moment before the notebook. So this waits for the notebook.
+    until("the others are missing, too", || now()["sources"][0]["troubles"].as_array().unwrap().len() > 1);
+    // It has its own trouble still, with its own time.
+    let seen = now();
+    let all = seen["sources"][0]["troubles"].as_array().unwrap();
+    assert!(all.len() == 2 && all[0]["since"] == json!(first) && all[1]["since"].as_i64() > Some(first), "{seen}");
+    assert!(seen["the_first_of_them"].as_array().unwrap().iter().any(|t| t["who"] == "load / c"), "{seen}");
+}
+
+/// The door's process stands still. Nobody else can see that, and nothing looks well because of it.
+#[test]
+fn a_door_that_hangs_is_not_open() {
+    let (base, _) = database();
+    let (folder, door, screen) = ready(base);
+    let begin = |name: &str| Running(folder.program(&[name, "etl/settings.json"]).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap());
+    let (pass, _show) = (begin("pass"), begin("show"));
+    until("the door is open", || TcpStream::connect(door).is_ok());
+    let signal = |name: &str| assert!(Command::new("kill").args([name, &pass.0.id().to_string()]).status().unwrap().success());
+    let no_sign = || data(screen, "/now")["door"]["no_sign"] == true;
+    until("the screen is there", || data(screen, "/now")["door"]["open"] == true);
+    assert!(!no_sign());
+    signal("-STOP");
+    until("the screen sees that it hangs", no_sign);
+    assert_eq!(data(screen, "/now")["door"]["cannot_write"], false);
+    signal("-CONT");
+    until("it goes on", || !no_sign());
 }

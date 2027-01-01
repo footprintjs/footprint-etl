@@ -21,15 +21,15 @@ class Part {
   getBoundingClientRect() { return { left: 0, right: 0, top: 0, bottom: 0 }; }
   focus() {}
 }
-/** A new page, as the browser has it after loading. */
-function open() {
+/** A new page, as the browser has it after loading. `answers`: what the program says to each question. */
+function open(answers = () => new Promise(() => {})) {
   const ids = {}, tool = new Part('section'), every = [], time = { now: 0 };
   for (const [tag, id] of file('body.html').matchAll(/<[^>]*\bid="([a-z-]+)"[^>]*>/g)) { ids[id] = new Part('div'); ids[id].hidden = /\shidden\b/.test(tag); }
   const document = { title: '', hidden: true, activeElement: null, body: new Part('body'), documentElement: new Part('html'), getElementById: (id) => ids[id] ?? null, createElement: (tag) => new Part(tag), createElementNS: (_, tag) => new Part(tag), querySelector: (what) => what === '.tool' ? tool : null };
-  const its = { document, CSS: { escape: (text) => text }, matchMedia: () => ({ matches: false }), performance: time && { now: () => time.now }, setTimeout: () => 0, setInterval: (what) => every.push(what), addEventListener: () => {}, requestAnimationFrame: () => 0, fetch: () => new Promise(() => {}) };
-  const draw = new Function(...Object.keys(its), `${file('says.js')}\n${file('screen.js')}\nreturn (n, l) => { legend = l; heard = performance.now(); draw(n); };`)(...Object.values(its));
-  const shows = (change) => draw(world(change), legend);
-  return { ids, document, shows, red: () => Object.entries(ids).filter(([, part]) => part.names.has('bad')).map(([id]) => id).sort().join(' '), later: (ms) => { time.now += ms; every.forEach((what) => what()); } };
+  const its = { document, CSS: { escape: (text) => text }, matchMedia: () => ({ matches: false }), performance: time && { now: () => time.now }, setTimeout: () => 0, setInterval: (what) => every.push(what), addEventListener: () => {}, requestAnimationFrame: () => 0, AbortSignal: { timeout: () => null }, fetch: async (path) => { const said = await answers(path); return { ok: said !== null && !said.is_an_error, status: 500, json: async () => structuredClone(said) }; } };
+  const its_own = new Function(...Object.keys(its), `${file('says.js')}\n${file('screen.js')}\nreturn { draw: (n, l) => { legend = l; heard = performance.now(); draw(n); }, ask };`)(...Object.values(its));
+  const shows = (change) => its_own.draw(world(change), legend);
+  return { ids, document, shows, ask: its_own.ask, red: () => Object.entries(ids).filter(([, part]) => part.names.has('bad')).map(([id]) => id).sort().join(' '), later: (ms) => { time.now += ms; every.forEach((what) => what()); } };
 }
 const stories = {
   'all is well, and nothing is red'() {
@@ -70,6 +70,44 @@ const stories = {
     page.later(1);
     assert.deepEqual([page.ids.gone.hidden, page.document.body.names.has('is-old'), page.ids.all.textContent], [false, true, '']);
   },
+  'each round has its own mark, and a pause is seen'() {
+    const page = open(), at = (from, not_taken) => round({ from, until: from + 1000, not_taken, count: 2 });
+    page.shows({ door: { open: true, listen: 'here', database: 'there', strangers: 2 }, scripts: [script({ rounds: [at(0, 0), at(300_000, 1), at(1_000_000, 2)] })] });
+    const marks = page.ids.scripts.children[0].children[1].children.slice(0, 5).map((mark) => mark.className);
+    assert.deepEqual(marks, ['cell', 'cell partly', 'cell gap', 'cell bad', 'cell none']);
+    assert.equal(page.ids['door-at'].textContent, 'here. 2 sendings without one of these names');
+  },
+  async 'what is not heard, or cannot be drawn, does not look like now'() {
+    let now = world({});
+    const page = open((path) => path === '/legend' ? legend : now), is_old = () => { page.later(0); return !page.ids.gone.hidden; };
+    await page.ask();
+    assert.equal(page.ids.all.textContent, 'Everything comes and goes as it should');
+    // It answers with an error, with an error that looks like an answer, and with something that this page does not understand.
+    for (const answer of [null, { ...world({}), is_an_error: true }, { scripts: null }]) {
+      now = world({});
+      await page.ask();
+      assert.equal(is_old(), false);
+      now = answer;
+      page.later(5001);
+      await page.ask();
+      assert.equal(is_old(), true, JSON.stringify(answer));
+    }
+    now = world({});
+    await page.ask();
+    assert.equal(is_old(), false);
+  },
+  async 'a source says for each system its numbers, or why there are none'() {
+    const number = (value) => ({ value }), none = { why: 'old', means: 'the number was too old', from: '2027-01-01T10:20:30+01:00', seen: { kind: 'old', age_s: 90 } };
+    const found = { values: [{ name: 'free', what: 'free space', unit: 'GB' }, { name: 'used', what: 'used space', unit: null }], last: { at: '2027-01-01T10:21:00+01:00', is_all: false, things: [{ name: '<i>a', itself: {}, values: [number(1.5), none] }, { name: 'b', itself: none, values: [] }] } };
+    const page = open((path) => path === '/source?0' ? found : new Promise(() => {}));
+    page.shows({});
+    page.ids.sources.children[0].children[0].onclick();
+    await new Promise((done) => setImmediate(done));
+    const text = page.ids['panel-body'].textContent;
+    assert.match(text, /<i>a 1\.5 GB The number was too old, since 10:20:30\. It was 90 seconds old when we noticed it/);
+    assert.match(text, /b The number was too old.*These are the first 2\. There are more\. As it stood at 10:21:00/);
+    assert.deepEqual(page.ids['panel-body'].all().filter((part) => part.names.has('bad')).map((part) => part.tag), ['td', 'td']);
+  },
   'what happened to one sending stands step by step'() {
     const page = open(), pass = { at: 1000, lines: 10, bytes: 99, took: 'not_allowed', means: 'it refused the login', code: 401, ms: 7, copy: true };
     page.shows({ scripts: [script({ name: '<b>disks', state: 'trouble', rounds: [round({ not_taken: 1, count: 1, means: pass.means, passes: [pass] })] })] });
@@ -78,4 +116,4 @@ const stories = {
     assert.match(page.ids['panel-body'].textContent, /We sent it on.*It refused the login its answer was 401, after 7 ms.*got that same answer.*We kept a copy/);
   },
 };
-play(stories);
+await play(stories);

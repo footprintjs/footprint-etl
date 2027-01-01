@@ -55,7 +55,8 @@ impl Opening {
         }
         true
     }
-    /// What is written down for later than now comes from a clock that was ahead. It would excuse everybody until then.
+    /// What is written down for later than now comes from a clock that was ahead. It would excuse everybody until then. And whoever
+    /// sets the clock back closes nothing.
     fn nothing_after(&mut self, now: i64) {
         self.closed.iter_mut().for_each(|(_, until)| *until = now.min(*until));
         self.closed.retain(|(from, until)| until > from);
@@ -66,10 +67,7 @@ impl Opening {
         self.alive
     }
     fn was_away(&mut self, from: i64, until: i64) {
-        // Whoever sets the clock back closes nothing.
-        if until > from {
-            self.closed.push((from, until));
-        }
+        self.closed.push((from, until));
         if self.closed.len() > MOST
             && let Some(shortest) = (0..self.closed.len()).min_by_key(|n| self.closed[*n].1 - self.closed[*n].0)
         {

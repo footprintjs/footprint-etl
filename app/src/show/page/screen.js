@@ -164,14 +164,22 @@ async function drawSource(n) {
 // ---------- once a second ----------
 function draw(next) {
   const before = now; now = next;
-  drawScripts(before); drawWay(); drawCollector(before); drawTroubles(); drawWays(); drawPanel(); flash($('beat'));
+  try {
+    drawScripts(before); drawWay(); drawCollector(before); drawTroubles(); drawWays(); drawPanel(); flash($('beat'));
+  } catch (error) {
+    // The next one is compared with the last one that could be drawn.
+    now = before;
+    throw error;
+  }
 }
 async function ask() {
   try {
     legend ??= await (await fetch('/legend')).json();
     const answer = await fetch('/now', { signal: AbortSignal.timeout(4000) });
     if (!answer.ok) throw new Error(answer.status);
-    const next = await answer.json(); heard = performance.now(); draw(next);
+    draw(await answer.json());
+    // What could not be drawn was not heard. Then the old picture would look like now.
+    heard = performance.now();
   } catch { /* The clock below says it. */ }
   setTimeout(ask, 1000);
 }

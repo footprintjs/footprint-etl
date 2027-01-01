@@ -582,10 +582,12 @@ Its rules:
    seconds, and only the time without it is taken off a script's silence. Whoever was late before that stays late. A script that never
    came at all has its time from the moment at which the door first knew its name, and then the facts say "it has never come".
    A clock that was ahead looks like a long sleep. When it goes back, nothing that lies ahead of it counts any more. And whoever reads does
-   not wait for the first sign after a sleep: a door without one for 15 seconds was not there, whatever its lock says.
+   not wait for the first sign after a sleep: a door without one for 15 seconds was not there, whatever its lock says. When the door runs and
+   only cannot write its signs, that is our own trouble and is told as such. It is not taken for a closed door.
 9. **A round is what belongs together.** A script can send its lines in many parts, so everything that comes shortly after one another is
    one round, but never longer than nine tenths of its rhythm. Parts can overlap, and the one that came first can be done last. So the
-   order in which they came decides, and not the order in which they were noted. Only a clock that was set back changes that. A part is done
+   order in which they came decides, and not the order in which they were noted. Only a clock that was set back changes that. While the newest
+   round after a pause still goes on, nobody knows yet how it ends. That is no trouble. A part is done
    when its answer is there, so with a slow database a round is longer. The source of the numbers and the source about the database go by
    the same times.
 10. **Whoever has given us everything may leave, and we still owe the database all of it.** So we never count how long a sending takes,
@@ -634,8 +636,11 @@ does not come, its missing numbers stand under it, and not beside it. A database
 not of each script that waits for it. What has not come so far, right after the beginning, is no trouble.
 **What is over is over, and nothing else is:** when a script comes again, or the database answers again, what our last look said about that
 silence is no news any more, and the page says that our next look reads it. So the notebook writes down when our last look was, and only what
-came after that can be news. It excuses only the silence, and only when nobody at all had come: one system that is missing while the others are
-there is missing for itself, whatever its script does.
+came after that can be news. **And nothing is the cause of what was missing before it.** Each trouble has the time at which it was noticed first.
+A script that does not come, a database that lets it wait and a closed door can only explain what began after the script should have come
+again. Whoever was missing earlier keeps a line of its own, also when its whole source is missing by now. And whoever was not in an
+answer that came is missing for another reason in any case. A limit: one that stops coming in the last round before such a silence is not
+noticed before it, so it hangs under it until the script comes again.
 
 What the page says, and whom it blames, stands in a file without any page in it (`app/src/show/page/says.js`). So it has stories of its
 own that check it (`app/tests/page.mjs`), and planted mistakes like everything else. That the red gets onto the page is checked with a page

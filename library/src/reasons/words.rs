@@ -96,7 +96,7 @@ list! {
         SaidBusy = "said_busy", "the source said that the other side was too busy";
         SaidError = "said_error", "the source said that the other side answered with an error";
         ScriptFailed = "script_failed", "the source failed and did not say why";
-        NothingYet = "nothing_yet", "no whole round of it has come so far";
+        NothingYet = "nothing_yet", "no new whole round of it has come so far";
         NeverCame = "never_came", "it has never come, and the door was open for long enough";
         NoAnswerYet = "no_answer_yet", "the database has not answered so far";
 

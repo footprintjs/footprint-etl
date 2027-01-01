@@ -11,7 +11,7 @@ KINDS = {
     'said_error': ('error_answer', NO_ANSWER, 'the source said that the other side answered with an error'),
     'script_failed': ('unknown', NO_ANSWER, 'the source failed and did not say why'),
     'too_long': ('unreadable', IN_ANSWER, 'the answer was longer than allowed'),
-    'nothing_yet': ('nothing_yet', NO_ANSWER, 'no whole round of it has come so far'),
+    'nothing_yet': ('nothing_yet', NO_ANSWER, 'no new whole round of it has come so far'),
     'never_came': ('nothing_yet', NO_ANSWER, 'it has never come, and the door was open for long enough'),
     'no_answer_yet': ('no_answer', NO_ANSWER, 'the database has not answered so far'),
     'packed': ('unreadable', IN_ANSWER, 'it was packed, and we do not unpack it'),

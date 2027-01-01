@@ -67,6 +67,8 @@ Begin with **one script that matters little**, and if you can, with a test bucke
    the login stands in the address (`http://name:word@...`), it stays there, too: `http://name:word@127.0.0.1:8087/from/disks`. Change it **only for the script**, and not for the whole computer, or your tool would read through us, too.
 
 4. When the script has come once or twice, let footprint-etl learn what is in its lines, look over `etl/sources.json`, and start `up` again.
+   Whoever comes at our next look after that is expected from then on. So start `up` soon after `learn`: a system that stops coming in
+   between is not missed by anybody.
    When nothing comes, compare the name at the end of the address with the one in the settings: for a name that we do not know everything
    still goes to your database, but there are no facts about it.
 
@@ -114,7 +116,10 @@ it was switched on again. It only shows it. Nothing is installed. On a Mac it be
   your address says so. When your database has a certificate that this computer does not know, name its file in `certificate`.
 - When your computer sends all web requests through a proxy, the script must not do that for `127.0.0.1` (`NO_PROXY=127.0.0.1`).
   And the door itself does **not** use the proxy of your computer. When your database can only be reached through one, name it in `pass`:
-  `"curl": {"command": ["/usr/bin/curl"], "settings": {"https_proxy": "http://proxy.example:3128"}}`. This was only tried with an invented proxy.
+  `"curl": {"command": ["/usr/bin/curl"], "settings": {"https_proxy": "http://proxy.example:3128"}}`. That is for an address with `https`. With `http`
+  it has to be called `http_proxy`, and then the proxy can read the login, as it can without us. This was only tried with an invented proxy.
+- When the disk is full, your database still gets everything, and our facts keep the last number with its own time until the script would be
+  late. Only then they say that we could not write anything down.
 - The login of the script goes through us to your database. We never write it down and never show it. The copies of the lines are files that
   only your user can read, and they go after an hour (`keep_s`). Of each script the newest one stays, and as long as it needs for two
   rounds and a little more, all of them. Nobody keeps more than 10,000 copies or 256 MB of one script. When more than that comes at once,

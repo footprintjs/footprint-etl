@@ -14,7 +14,7 @@ function scriptSays(script) {
   const round = last(script);
   if (script.state === 'closed') return `the door is closed, so nothing can come${round ? `. It came last ${long(script.silent_s)} ago` : ''}`;
   if (script.state === 'hidden') return 'we cannot see whether it comes';
-  if (script.state === 'never') return `it has never come. It should come every ${long(script.every_s)}. Is the new address in its settings?`;
+  if (script.state === 'never') return `it has never come. It should come every ${long(script.every_s)}. The new address may not be in its settings`;
   if (script.state === 'hangs') return `${count(script.waits, 'sending waits', 'sendings wait')} for the database, ${long(script.waits_s)} so far`;
   if (script.state === 'reopened') return `nothing for ${long(script.silent_s)}. Our door was closed for a part of that time, so it is not late yet`;
   if (script.state === 'waiting') return 'nothing has come so far';
@@ -33,23 +33,39 @@ const hanging = () => { const all = now.scripts.filter(hangs); return all.length
 // What we have done ourselves is told at the door, and not at the script or the database.
 const isOurs = (script) => ['trouble', 'partly'].includes(script.state) && last(script).ours;
 const DOOR = ['door_closed', 'not_noted', 'not_kept'];
+// Only this can come from a silence. Whoever was not in an answer that came was missing for another reason.
 const SILENCE = ['old', 'no_answer_yet', 'never_came', 'door_closed'];
-const isAbout = (source, kinds) => source?.troubles > 0 && source.kinds.every((kind) => kinds.includes(kind));
-// The script has come again, and our last look was before that. What it said about the silence is over, when nothing at all had come then.
-// Whatever else it found is still so, as far as anybody knows.
-const isBack = (source) => isAbout(source, SILENCE) && Boolean(source.came?.why || source.came?.value === 0) && now.scripts.some((s) => s.is_back && (source.script === s.name || source.database_for === s.name));
-// What is missing in our facts because we failed with what it sent.
-const lostIt = (source) => isAbout(source, DOOR) && now.scripts.find((s) => isOurs(s) && source.script === s.name);
-const byDoor = (source) => !isBack(source) && !lostIt(source) && source?.came?.why && DOOR.includes(source.came.seen?.kind) ? source.came.seen.kind : null;
+const scriptOf = (source) => now.scripts.find((s) => s.name === (source?.script ?? source?.database_for));
+// The whole source is missing, and that was our own doing.
+const byDoor = (source) => source?.came?.why && DOOR.includes(source.came.seen?.kind) ? source.came.seen.kind : null;
+// One cause is one trouble. What else is missing because of it hangs under it: 'back' (it is over), 'door', or the script. null: this
+// one is missing for a reason of its own. And nothing can be the cause of what was missing before it.
+function causeOf(source, { kind, since }) {
+  const script = scriptOf(source);
+  if (!script) return null;
+  // How it goes with the database is only about its rounds.
+  const isAfter = Boolean(source.database_for) || script.was_due === null || since * 1000 >= script.was_due;
+  const bySilence = SILENCE.includes(kind) && isAfter;
+  if (bySilence && script.is_back) return 'back';
+  if (DOOR.includes(kind) && source.script && isOurs(script)) return script;
+  if (DOOR.includes(kind) && byDoor(source)) return 'door';
+  if (now.door && !now.door.open && (bySilence || source.database_for)) return 'door';
+  if (source.database_for) return isBad(script) || hangs(script) ? script : null;
+  return bySilence && (isSilent(script) || hangs(script)) ? script : null;
+}
+// At the door it is told only when nothing else explains it.
+const atTheDoor = (source) => source.troubles.some((t) => causeOf(source, t) === 'door') ? byDoor(source) : null;
+const sum = (all) => all.reduce((n, one) => n + one.n, 0);
+const missing = (source) => sum(source.troubles);
 // What was noticed there is more exact than the reason. And "it did not answer" would sound like the script when the database is meant.
 const noticed = (source, a) => (source.database_for && a.seen?.kind === 'old' ? 'nothing new has come for it' : source.database_for || byDoor(source) || a.seen?.kind === 'no_answer_yet' ? legend?.kind[a.seen?.kind]?.says : null) ?? a.means;
 const isCalm = (answer) => Boolean(answer?.why) && (legend?.calm ?? []).includes(answer.seen?.kind);
 function sourceAnswer(source) {
   const answer = answerOf(source);
-  return answer.bad && isBack(source) ? { none: true, text: 'it has come again. Our next look reads it' } : answer;
+  return answer.bad && source.troubles.length && source.troubles.every((t) => causeOf(source, t) === 'back') ? { none: true, text: 'it has come again. Our next look reads it' } : answer;
 }
 function answerOf(source) {
-  const { came, expected, troubles } = source;
+  const { came, expected } = source, troubles = missing(source);
   if (!came || ['nobody_asked_yet', 'before_the_first_look'].includes(came.why)) return { none: true, text: 'not looked at yet' };
   if (came.why) return isCalm(came) ? { none: true, text: came.means } : { bad: true, text: noticed(source, came) };
   if (source.database_for) return source.not_taken > 0 ? { bad: true, text: 'only a part of it' } : { bad: false, text: 'yes' };
@@ -57,16 +73,15 @@ function answerOf(source) {
   const text = (expected === null ? `${count(came.value, 'thing', 'things')} came` : `${came.value} of ${expected} came`) + (came.not_used > 0 && !troubles ? `, ${count(came.not_used, 'line', 'lines')} not used` : '');
   return { bad: troubles > 0 || (expected !== null && came.value < expected), text: troubles > 0 ? `${text}, ${troubles} missing` : text };
 }
-// One cause is one trouble. When a script does not come, its numbers are missing with it. And before that our own door is asked.
-const causeOf = (source) => isBack(source) ? 'back' : lostIt(source) || (byDoor(source) ?? (now.door && !now.door.open && (source?.script || source?.database_for) ? 'door_closed' : now.scripts.find((s) => (isBad(s) || hangs(s)) && (source?.database_for === s.name || ((isSilent(s) || hangs(s)) && source?.script === s.name)))));
 
 // ---------- the boxes ----------
 function doorSays() {
-  const { door } = now, ours = now.scripts.filter(isOurs), lost = now.sources.map(byDoor);
+  const { door } = now, ours = now.scripts.filter(isOurs), lost = now.sources.map(atTheDoor);
   if (door.hidden) return { bad: true, text: 'its folder belongs to somebody else, so we cannot see whether it is open' };
   if (!door.open) return { bad: true, text: 'closed. Nothing can come through' };
   if (ours.length) return { bad: true, text: `${ours.map((s) => s.name).join(', ')}: ${last(ours[0]).means}` };
-  if (lost.includes('not_noted')) return { bad: true, text: 'open, but it cannot write down what comes' };
+  if (door.no_sign && !door.cannot_write) return { bad: true, text: 'it gives no sign of life. Nobody knows whether anything can come through' };
+  if (door.cannot_write || lost.includes('not_noted')) return { bad: true, text: 'open, but it cannot write down what comes' };
   return lost.includes('not_kept') ? { bad: true, text: 'open, but more came at once than we keep of it' } : { bad: false, text: 'open. Each line goes on exactly as it came' };
 }
 function baseSays() {
@@ -90,24 +105,28 @@ function troubles() {
   const list = [], add = (who, what, since) => list.push({ who, what: since ? `${what}, since ${since}` : what });
   if (now.door?.hidden) add('The door', 'we cannot see whether it is open, and it cannot write anything down. Its folder belongs to somebody else. Was "up" once started with "sudo"?');
   else if (now.door && !now.door.open) add('The door', 'it is closed, so no script can save anything. Start "up" again, or write the old address into the scripts');
+  else if (now.door?.cannot_write) add('The door', `${legend?.kind.not_noted?.says}. Is the disk full, or does its folder belong to somebody else?`);
+  else if (now.door?.no_sign) add('The door', 'it is there, and it gives no sign of life. Start "up" again');
   else if (now.door) for (const kind of DOOR) {
-    const its = [...new Set(now.sources.filter((source) => byDoor(source) === kind).map((source) => source.script ?? source.database_for))];
+    const its = [...new Set(now.sources.filter((source) => atTheDoor(source) === kind).map((source) => source.script ?? source.database_for))];
     if (its.length) add('The door', `${legend?.kind[kind]?.says ?? kind}: ${its.join(', ')}`);
   }
-  const sourceOf = (t) => now.sources.find((source) => source.name === t.source), all = now.collector.the_first_of_them ?? [];
-  const inTrouble = now.sources.filter((source) => source.troubles > 0), its = inTrouble.filter(causeOf);
-  const missingFrom = (its_scripts) => its.filter((source) => its_scripts.some((s) => s.name === source.script && causeOf(source) === s)).reduce((sum, source) => sum + source.troubles, 0);
+  const sourceOf = (t) => now.sources.find((source) => source.name === t.source), all = now.the_first_of_them ?? [], seconds = (t) => Date.parse(t.since) / 1000;
+  // While the script is silent, the newest reason of everybody is that silence. Of these only one thing is known: it began before.
+  const isBefore = (t) => { const s = scriptOf(sourceOf(t)); return SILENCE.includes(t.kind) && s && (isSilent(s) || hangs(s) || s.state === 'closed') && seconds(t) * 1000 < s.was_due; };
+  const explained = now.sources.flatMap((source) => source.troubles.map((t) => ({ source, n: t.n, cause: causeOf(source, t) }))).filter((t) => t.cause);
+  const missingFrom = (scripts) => sum(explained.filter((t) => t.source.script && scripts.includes(t.cause)));
   const because = (n) => n ? `. ${count(n, 'thing is', 'things are')} missing in our facts because of it` : '';
   if (hanging()) add('Your InfluxDB', `${hanging()}. The scripts wait for it, as they would without us${because(missingFrom(now.scripts.filter(hangs)))}`);
   for (const script of now.scripts.filter(isBad)) {
     // When nothing can be written down, nobody knows whether it came.
-    if (isSilent(script) && now.sources.some((s) => s.database_for === script.name && byDoor(s))) continue;
+    if (isSilent(script) && now.sources.some((s) => s.database_for === script.name && atTheDoor(s))) continue;
     add(script.name, `${scriptSays(script)}${because(missingFrom([script]))}`);
   }
   if (now.collector.unreadable || !now.collector.looks) add('Our looks', collectorSays().text);
-  const own = all.filter((t) => !causeOf(sourceOf(t)) && !(legend?.calm ?? []).includes(t.kind)), kind = (t) => legend?.kind[t.kind];
-  for (const t of own) add(t.who || legend?.about[t.about] || t.about, (DOOR.includes(t.kind) ? kind(t) : legend?.why[kind(t)?.why])?.says ?? t.kind, t.since.slice(11, 19));
-  const more = now.troubles - its.reduce((sum, source) => sum + source.troubles, 0) - own.length;
+  const own = all.filter((t) => !causeOf(sourceOf(t), { kind: t.kind, since: seconds(t) }) && !(legend?.calm ?? []).includes(t.kind)), kind = (t) => legend?.kind[t.kind];
+  for (const t of own) add(t.who || legend?.about[t.about] || t.about, isBefore(t) ? 'it was missing before that, for a reason of its own' : (DOOR.includes(t.kind) ? kind(t) : legend?.why[kind(t)?.why])?.says ?? t.kind, t.since.slice(11, 19));
+  const more = now.troubles - sum(explained) - own.length;
   if (more > 0) add('And more', count(more, 'other trouble', 'other troubles'));
   const n = list.length + Math.max(0, more - 1);
   return { list, count: n, all: n ? count(n, 'trouble', 'troubles') : now.scripts.length && now.scripts.every((s) => s.state === 'waiting') ? 'Waiting for the first script' : 'Everything comes and goes as it should' };

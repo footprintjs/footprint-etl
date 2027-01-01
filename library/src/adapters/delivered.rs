@@ -50,8 +50,12 @@ impl Source for Delivered {
         }
         let nothing_yet = || if rounds.all.is_empty() && waits.is_empty() { self.of.never_came() } else { Failure::NothingYet };
         let last = rounds.last_over(now, &waits).ok_or_else(nothing_yet)?;
-        let newest = rounds.all.back().map_or(last.until, |round| round.until);
-        match self.of.is_our_doing(newest).filter(|_| waits.is_empty()) {
+        // It has come again after a pause, and this round goes on. The one from before the pause says nothing about now.
+        let goes_on = !waits.is_empty() || rounds.all.back().is_some_and(|newest| newest.until > last.until);
+        if goes_on && self.of.is_late(last.until) {
+            return Err(Failure::NothingYet);
+        }
+        match self.of.is_our_doing(last.until) {
             Some(ours) => Err(ours),
             None => Ok(Answer::of(vec![about(&self.of.script, last)])),
         }
@@ -155,7 +159,7 @@ mod tests {
         assert_eq!(stage.says(5_060_001), Ok((None, numbers([5, 0, 4_700_000]), Stamp::At(5_000_000))));
     }
 
-    /// A part came just before the door closed, and its round goes on. It is the newest one that tells when somebody came last.
+    /// Finding: a script came again after a pause, and until its round was over our facts blamed the database for the time of the last one.
     #[test]
     fn whoever_came_just_now_is_not_late() {
         let mut stage = Stage::new();
@@ -165,7 +169,16 @@ mod tests {
         assert_eq!(stage.says(661_000), Ok((None, numbers([5, 0, 0]), Stamp::At(1000))));
         // Now the door is closed. The round before would be late by that, and the newest one is not.
         stage.journal = None;
-        assert_eq!(stage.says(690_000), Ok((None, numbers([5, 0, 0]), Stamp::At(1000))));
+        assert_eq!(stage.says(690_000), Err(Failure::NothingYet));
+        // The same while the door is open, until the round is over. And when the database has not answered it so far.
+        let stage = Stage::new();
+        stage.note("disks", 1000, Some(5), Took::Yes);
+        assert_eq!(stage.says(900_000), Ok((None, numbers([5, 0, 0]), Stamp::At(1000))), "nobody has come, and that is its own doing");
+        let begun = stage.begins("disks", 901_000, Some(6));
+        assert_eq!(stage.says(902_000), Err(Failure::NothingYet));
+        stage.ends(begun, Took::Yes, 2000);
+        assert_eq!([stage.says(903_001), stage.says(963_000)], [Err(Failure::NothingYet), Err(Failure::NothingYet)]);
+        assert_eq!(stage.says(963_001), Ok((None, numbers([6, 0, 2000]), Stamp::At(903_000))));
     }
 
     /// It may have answered long ago, and we could not write that down.
