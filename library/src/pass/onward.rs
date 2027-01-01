@@ -197,7 +197,7 @@ fn line<'a>(rest: &mut &'a [u8]) -> Option<&'a [u8]> {
     Some(line.strip_suffix(b"\r").unwrap_or(line))
 }
 /// The database may say what it likes. However odd it is, the script gets it as it is. A name that is no text stands with its value.
-/// Only a line without any colon is too much for curl, and then there is no answer.
+/// Only a line without any colon is too much for a newer curl, and then there is no answer. An older one (7.61) hands it over.
 fn headers(rest: &mut &[u8]) -> Option<Vec<(String, Vec<u8>)>> {
     let mut all: Vec<(String, Vec<u8>)> = vec![];
     loop {
@@ -224,9 +224,9 @@ mod tests {
 
     #[test]
     fn a_header_in_two_lines_is_one_and_an_odd_one_stays_as_it_is() {
-        let text = b"A: 1\r\n  2\r\n\xff: 3\r\nB:4\r\n\r\nrest";
+        let text = b"A: 1\r\n  2\r\n\xff: 3\r\nno colon\r\nB:4\r\n\r\nrest";
         let mut rest = &text[..];
-        assert_eq!(headers(&mut rest).unwrap(), [("A".into(), b"1\r\n  2".to_vec()), (String::new(), b"\xff: 3".to_vec()), ("B".into(), b"4".to_vec())]);
+        assert_eq!(headers(&mut rest).unwrap(), [("A".into(), b"1\r\n  2".to_vec()), (String::new(), b"\xff: 3".to_vec()), (String::new(), b"no colon".to_vec()), ("B".into(), b"4".to_vec())]);
         assert_eq!(rest, b"rest");
     }
 
@@ -333,10 +333,17 @@ mod tests {
             reply.write(&mut said, true).unwrap();
             assert!(said.starts_with(head) && said.ends_with(body), "{}", String::from_utf8_lossy(&said));
         }
-        // It spoke, so it may have taken it.
-        for text in ["hello you", "HTTP/1.1 200 OK\r\nno header at all\r\n\r\n"] {
+        // It spoke, so it may have taken it. Curl decides whether the second one is an answer. If it is, the script gets it as it is.
+        for (text, old_curls_take_it) in [("hello you", false), ("HTTP/1.1 200 OK\r\nno header at all\r\n\r\n", true)] {
             let strange = Base::new(|_| text.into());
-            assert_eq!(onward(&format!("http://{}", strange.at), 5).send(&request("POST", &[], b"a"), "/", &|| ()).err().unwrap().took, Took::Unreadable);
+            match onward(&format!("http://{}", strange.at), 5).send(&request("POST", &[], b"a"), "/", &|| ()) {
+                Err(none) => assert_eq!(none.took, Took::Unreadable),
+                Ok(reply) => {
+                    let mut said = vec![];
+                    reply.write(&mut said, true).unwrap();
+                    assert!(old_curls_take_it && said.starts_with(b"HTTP/1.1 200 OK\r\nno header at all\r\n"), "{}", String::from_utf8_lossy(&said));
+                }
+            }
         }
     }
 

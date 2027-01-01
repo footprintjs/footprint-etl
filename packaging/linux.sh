@@ -1,6 +1,7 @@
 #!/bin/sh
 # Builds the program for Linux, inside an old one (AlmaLinux 8), so that it also runs on newer ones. It brings its own SQLite: we need
-# 3.37 or newer, and the one of many servers is older. Then all own checks run with exactly this SQLite.
+# 3.37 or newer, and the one of many servers is older. Then the own checks run with exactly this SQLite. Only those
+# of the page do not: they need `node`, and run in check.yml.
 #
 #   sh packaging/linux.sh SQLITE.zip USER-NUMBER
 #

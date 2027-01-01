@@ -46,6 +46,7 @@ def main():
     mit = ours.read_text()
     print(f"\n{'=' * 100}\nThe standard library of Rust (rust-lang.org): MIT OR Apache-2.0\n\nCopyright (c) The Rust Project Contributors\n")
     print(mit[mit.index("Permission is hereby granted"):])
+    print("It holds parts of others, too. They stand in LICENCES-OF-RUST.html, as the Rust Project wrote them down.")
 
 
 main()

@@ -138,7 +138,7 @@ names the program where it is now, so put its folder into its final place first.
   your database has each point once, as long as the lines have their own times.
 - **Memory:** a request is in memory about three times while it goes through. For a few thousand lines nobody notices that. Four requests
   of 60 MB at the same time need about 700 MB.
-- A script waits a little longer for each answer. On one Mac it was 15 to 20 thousandths of a second more
+- A script waits a little longer for each answer. On one Mac it was about 13 thousandths of a second more
   ([`results/door.txt`](results/door.txt)).
 - **When we are stopped in the middle of a request**, the script gets no answer, and nobody knows whether the database took it. That is
   the same as when a network breaks. Half of a request never counts as a whole one: the database sees that a part is missing. When you end `up` the normal way, requests that are on their way get 20 seconds to finish.
@@ -167,7 +167,8 @@ names the program where it is now, so put its folder into its final place first.
   everything unless somebody tells them not to. Telegraf is one of them, as far as we know (`content_encoding = "identity"`).
 - Lines without a label have no name to go by, and texts are not numbers. Both go to your database like everything else, but there are no
   facts about them.
-- It was tested with invented databases, on one Mac. Nobody has tried it with a real InfluxDB so far.
+- It was tested with invented databases, on Macs and on Linux. Nobody has tried it with a real InfluxDB so far, and it has not run for
+  days without a pause.
 
 ## Ask it
 
