@@ -641,9 +641,12 @@ noticed first. A script that does not come, a database that lets it wait and a c
 should have come again, counted from when its last lines came, and not from when the database answered. After a long wait the numbers are
 too old already, so that is part of the wait until the next round. The same holds while a script is sending and its answer is not late.
 Whoever was missing earlier keeps a line of its own, also when its whole source is missing by now. And whoever was not in an answer that
-came is missing for another reason in any case. Two limits: one that stops so shortly before a silence that our looks did not miss it
-before, hangs under it until the script comes again. That is about two rounds and the time between two looks. And the page keeps 30 rounds
-of each script. When more of them lie between two looks, which `setup` never writes, a pause that is over can stay red until the next look.
+came is missing for another reason in any case. Some limits, each of them until our next look or a little longer. One that stops so shortly
+before a silence that our looks did not miss it before, hangs under it until the script comes again. That is about two rounds and the time
+between two looks. And the page keeps 30 rounds of each script. When more of them lie between two looks, which `setup` never writes, a pause
+that is over can stay red until the next look. Who is missing for good while every answer is slow, or while a script is nearly always
+sending, can look well for one look more. After a long wait for the database, the systems can be red for themselves once more between the
+next round and our next look. And so they can while the first sending after a refusal waits for its answer.
 
 What the page says, and whom it blames, stands in a file without any page in it (`app/src/show/page/says.js`). So it has stories of its
 own that check it (`app/tests/page.mjs`), and planted mistakes like everything else. That the red gets onto the page is checked with a page

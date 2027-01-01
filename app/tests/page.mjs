@@ -134,6 +134,13 @@ const stories = {
     const ours = red({ scripts: [script({ is_back: true })], sources: [load({ troubles: 1, came: gone('not_noted') }), saved()], troubles: 1 });
     assert.deepEqual([ours.boxes, ours.who], ['door load', 'The door']);
   },
+  'a refusal is not the cause of what got too old'() {
+    // Neither for a script that comes, nor for one that is sending again right now.
+    for (const change of [{}, { waits: 1, waits_s: 1 }]) {
+      const all = red({ scripts: [script({ state: 'trouble', rounds: [round({ not_taken: 2, means: 'it refused the login' })], ...change })], sources: [load({ troubles: [['old', AFTER, 1]], came: { value: 2 } }), saved()], troubles: 1, the_first_of_them: [listed('load / c', 'old', AFTER)] });
+      assert.deepEqual([all.who, all.count], ['disks, load / c', 2]);
+    }
+  },
   'what we could not send on is one trouble with all that it lacks'() {
     const large = [script({ state: 'trouble', rounds: [round({ not_taken: 2, means: 'we could not send it on', ours: true })] })];
     const all = red({ scripts: large, sources: [load({ troubles: [['not_kept', AFTER, 1]], came: { value: 2 } }), saved()], troubles: 1, the_first_of_them: [listed('load / c', 'not_kept', AT)] });

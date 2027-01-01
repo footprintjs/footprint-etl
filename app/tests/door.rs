@@ -394,7 +394,8 @@ fn a_pause_that_is_over_hides_nothing_after_our_next_look() {
     let since = Instant::now();
     until("we have looked since then", || { comes("load,node=a cpu=1\nload,node=b cpu=2"); !is_back() });
     assert!(since.elapsed() < Duration::from_secs(5), "{:?}", since.elapsed());
-    assert_eq!((&now()["scripts"][0]["state"], &now()["troubles"]), (&json!("fine"), &json!(1)));
+    // The door notes an answer after it has given it. On a busy computer that can take a moment.
+    until("only that one is wrong", || now()["scripts"][0]["state"] == "fine" && now()["troubles"] == 1);
 }
 
 /// Finding: what was missing for itself was blamed on a database that hung later, or excused as soon as the script had come again.
