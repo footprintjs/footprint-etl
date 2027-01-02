@@ -5,6 +5,7 @@ use super::opening::{Is, Opened};
 use super::silence::AtTheDoor;
 use super::took::Took;
 use crate::ask::Failure;
+use crate::reasons::Kind;
 use std::collections::BTreeMap;
 
 pub struct Noted {
@@ -75,6 +76,10 @@ impl Noted {
     /// What came at this time or later, and we lack it. It counts for as long as a number of then would count.
     pub fn missed(&self, from: &AtTheDoor, at: i64) -> Option<Failure> {
         self.missed.filter(|(came, _)| *came >= at && from.now() - came <= from.rhythm.oldest()).map(|(_, why)| why)
+    }
+    /// Why we lack something of it, and when the newest of that came.
+    pub fn lacks(&self) -> Option<(i64, Kind)> {
+        self.missed.map(|(came, why)| (came, why.kind()))
     }
     /// It waits for the database, so nothing new can come from it.
     pub fn waits_long(&self, from: &AtTheDoor) -> bool {

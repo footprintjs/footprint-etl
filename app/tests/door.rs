@@ -486,7 +486,20 @@ fn whoever_takes_turns_is_missed_like_everybody_else() {
     assert!(messages().contains("shelf / \\\"b / s0\\\"") && !messages().contains("a / s0"), "{}", messages());
 }
 
-/// Finding: our door took nothing of a request that was too large. Then the number in it "was never there", and nobody heard of it.
+/// Finding: somebody had added a second system and then asked what there is, before the first one came again. The two were one.
+#[test]
+fn whoever_has_just_been_added_is_somebody_else() {
+    let (base, _) = database();
+    let (folder, _, _) = ready(base);
+    let lines = |array: &str| format!("pool,array={array},pool=p0 free=1\npool,array={array},pool=p1 free=2");
+    came_before(&folder, &[(16, lines("a1")), (11, lines("a1")), (6, lines("a1")), (1, lines("a2"))]);
+    let said = folder.says(&["learn", "etl/settings.json"]).1;
+    assert!(said.contains("\"pool\" has 4 things, named by array and pool, with free\n"), "{said}");
+    assert!(said.contains("\"pool\": lines that differ only in array never came together.") && said.contains("write \"thing_from\": [\"pool\"]. That makes 2 things, and now there are 4"), "{said}");
+}
+
+/// Findings: our door took nothing of a request that was too large. Then the number in it "was never there", and nobody heard of it. And so
+/// it was again when somebody looked between that request and the one before it, and one round later.
 #[test]
 fn what_our_door_did_not_take_was_not_never_there() {
     let (base, _) = database();
@@ -496,17 +509,29 @@ fn what_our_door_did_not_take_was_not_never_there() {
         settings["tell"]["misses"] = json!(2);
         settings["tell"]["seconds"] = json!(1);
     });
-    // Too long ago for the looks. Otherwise it would be a whole answer that has shown already who has no heat.
     came_before(&folder, &[(20, "disk,name=one free=1,heat=30\ndisk,name=two free=2".into())]);
     assert!(folder.says(&["learn", "etl/settings.json"]).0);
+    // It would be a whole round that has shown already who has no heat.
+    std::fs::remove_dir_all(folder.0.join("etl/pass/copies")).unwrap();
     let _up = folder.up();
     until("the door is open", || TcpStream::connect(door).is_ok());
     let large = format!("{}disk,name=two heat=31", "#\n".repeat(700_000));
-    let round = || [&large, "disk,name=one free=1,heat=30\ndisk,name=two free=2"].iter().all(|lines| save(door, lines).is_some());
+    let round = || {
+        save(door, "disk,name=one free=1,heat=30\ndisk,name=two free=2").unwrap();
+        looks(screen, 1, || ());
+        save(door, &large).is_some()
+    };
     let messages = || std::fs::read_to_string(folder.0.join("etl/messages.jsonl")).unwrap_or_default();
-    assert!(save(door, &large).unwrap().contains(" 413 "));
     until("somebody hears of it", || round() && !messages().is_empty());
+    assert!(save(door, &large).unwrap().contains(" 413 "));
     assert!(messages().contains("disk / two / heat (more came at once than we keep of it"), "{} {}", messages(), data(screen, "/source?0")["last"]["things"]);
+    // The next round is whole, and none of the disks is in it. That shows nothing about them.
+    sleep(Duration::from_millis(5100));
+    save(door, "load,name=x v=1").unwrap();
+    sleep(Duration::from_millis(2600));
+    looks(screen, 2, || ());
+    let heat = data(screen, "/source?0")["last"]["things"].to_string();
+    assert!(heat.contains("not_kept") && !heat.contains("never_had") && messages().lines().count() == 1, "{} {heat}", messages());
 }
 
 /// Finding: lines that come less often than the others were missed each time in between.
@@ -598,6 +623,17 @@ fn learning_goes_on_beside_what_it_cannot_use() {
     assert!(!well && said.contains("sources.json") && said.contains("not understood"), "{said}");
     assert_eq!(std::fs::read_to_string(&sources).unwrap(), "[{\"name\": ");
     std::fs::remove_file(&sources).unwrap();
+    // It is there, and nobody can read it. That is not the same as nothing.
+    std::fs::create_dir(&sources).unwrap();
+    let (well, said) = folder.says(&["learn", "etl/settings.json"]);
+    assert!(!well && said.contains("sources.json") && sources.is_dir(), "{said}");
+    std::fs::remove_dir(&sources).unwrap();
+    // And one of the copies. It is no round in which nothing came.
+    let copy = folder.0.join("etl/pass/copies/disks/1800000000000-9.ns.lines");
+    std::fs::create_dir(&copy).unwrap();
+    let (well, said) = folder.says(&["learn", "etl/settings.json"]);
+    assert!(!well && said.contains("1800000000000-9.ns.lines") && !sources.exists(), "{said}");
+    std::fs::remove_dir(&copy).unwrap();
     let (well, said) = folder.says(&["learn", "etl/settings.json"]);
     assert!(well && said.contains("\"all\" has no labels that say whom it is about, so it is left out"), "{said}");
     let names: Vec<_> = learned(&folder).as_array().unwrap().iter().map(|one| one["name"].as_str().unwrap().to_owned()).collect();

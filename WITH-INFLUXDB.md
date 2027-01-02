@@ -133,7 +133,8 @@ before](#what-you-should-know-before) first: while this does not run, that scrip
    far, and tells you what it makes of that: who is expected, and after how long a number is too old. A number that one of your systems has
    never had, like the temperature of a disk without a sensor, is not missed there. **But what is broken already when `up` starts looks the
    same: as if it had never been there.** `learn` names the numbers that were there in an older copy and are not there any more. Look after
-   those yourself. It also names everybody of whom you would have heard so far. (All this is newer than 0.1.1. And that version
+   those yourself. It also names everybody of whom you would have heard so far. And it says when two things could be one whose label has
+   changed: only you can know that. (All this is newer than 0.1.1. And that version
    cannot go on with facts that a newer one has written: if you may want to go back, keep a copy of `etl/facts.db`, made
    while `up` does not run.)
 

@@ -21,10 +21,9 @@ pub fn learn(kit: &Kit, settings: &Path, app: &App) -> Result<(), String> {
     let pass = app.pass.as_ref().ok_or("there is no \"pass\" in the settings")?;
     let path = app.more_sources.as_ref().ok_or("\"more_sources\" in the settings says into which file they go")?;
     let about = |error: std::io::Error| format!("{}: {}", path.display(), error.kind());
-    let mut all: Vec<Value> = match std::fs::read(path) {
-        Ok(text) => serde_json::from_slice(&text).map_err(|e| format!("{} is not understood at line {}", path.display(), e.line()))?,
-        Err(error) if error.kind() == ErrorKind::NotFound => vec![],
-        Err(error) => return Err(about(error)),
+    let mut all: Vec<Value> = match there(std::fs::read(path), path)? {
+        Some(text) => serde_json::from_slice(&text).map_err(|e| format!("{} is not understood at line {}", path.display(), e.line()))?,
+        None => vec![],
     };
     let mut names: Vec<String> = app.settings.shape.sources.iter().map(|source| source.name.clone()).collect();
     let before = all.len();
@@ -60,7 +59,7 @@ fn one_script(pass: &Passing, script: &str, rhythm: Rhythm, arriving: &[Arriving
         Sent { came, texts: its.map(|n| (texts[n].as_slice(), copies[n].times.as_str())).collect() }
     }).collect();
     let pace = (rhythm.every, rhythm.oldest());
-    let mut found = propose(&*pass.kind, &rounds);
+    let mut found = propose(&*pass.kind, &rounds, pace);
     for one in &mut found {
         // With such a name the settings would not work, and then nothing else would be learned either.
         let (fields, strange): (Vec<_>, Vec<_>) = std::mem::take(&mut one.fields).into_iter().partition(|number| is_usable(&number.name));
@@ -104,14 +103,29 @@ fn one_script(pass: &Passing, script: &str, rhythm: Rhythm, arriving: &[Arriving
     }
     Ok(sources)
 }
-/// The copies that can be read, and what is in them.
+/// The copies that are not packed, and what is in them. One that we cannot read is no round without any lines.
 fn what_came(pass: &Passing, script: &str, say: &impl Fn(String) -> Result<(), String>) -> Result<(Vec<Copy>, Vec<Vec<u8>>), String> {
-    let all = copies(&copies_of(&pass.folder, script)).unwrap_or_default();
-    let those: (Vec<Copy>, Vec<_>) = all.iter().filter(|copy| !copy.is_packed).filter_map(|copy| Some((copy.clone(), std::fs::read(&copy.path).ok()?))).unzip();
+    let folder = copies_of(&pass.folder, script);
+    let all = there(copies(&folder), &folder)?.unwrap_or_default();
+    let mut those = (vec![], vec![]);
+    for copy in all.iter().filter(|copy| !copy.is_packed) {
+        if let Some(text) = there(std::fs::read(&copy.path), &copy.path)? {
+            those.0.push(copy.clone());
+            those.1.push(text);
+        }
+    }
     if those.0.is_empty() {
         say(if all.is_empty() { "there is no copy of its lines so far" } else { "its lines are packed, and we do not unpack them. They go to the database, but there are no facts about them" }.into())?;
     }
     Ok(those)
+}
+/// Nothing: it is not there, or the door has just tidied it away.
+fn there<T>(read: std::io::Result<T>, path: &Path) -> Result<Option<T>, String> {
+    match read {
+        Ok(read) => Ok(Some(read)),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(format!("{}: {}", path.display(), error.kind())),
+    }
 }
 /// A name that nobody has so far, and that can be used. From now on it is taken. `tail`: what has to stand at its end.
 fn free(names: &mut Vec<String>, name: &str, tail: &str, script: &str) -> String {

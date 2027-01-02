@@ -1,6 +1,6 @@
 //! Whole looks, one after the other, with an invented clock. A day passes in a moment here.
 use super::*;
-use crate::ask::{Answer, Failure, Field, Here, Line, Stamp};
+use crate::ask::{Answer, Failure, Field, Here, Line, Stamp, Whole};
 use crate::book::{Book, Reader};
 use crate::door::sqlite::{Db, How};
 use crate::facts::State;
@@ -60,7 +60,8 @@ impl Source for FakeSource {
         self.time.pass(*self.slow.lock().unwrap() + if answer == Err(Failure::Limit) { limit.as_millis() as i64 } else { 40 });
         let time = self.off.lock().unwrap().map_or(Stamp::None, |off| Stamp::At(now + off));
         let lines = answer?.into_iter().map(|(thing, value)| Line { thing: thing.into(), series: None, time, why: None, values: vec![value] }).collect();
-        Ok(Answer { is_partly_packed: self.is_packed.load(std::sync::atomic::Ordering::Relaxed), ..Answer::of(lines) })
+        let lacks = if self.is_packed.load(std::sync::atomic::Ordering::Relaxed) { vec![(i64::MAX, Kind::Packed)] } else { vec![] };
+        Ok(Answer { whole: Whole { lacks, ..Whole::default() }, ..Answer::of(lines) })
     }
 }
 #[derive(Default)]

@@ -98,11 +98,8 @@ const LONG_AGO: i64 = 31 * 24 * 3_600_000;
 /// One answer for each of `wanted`. `every` and `late_after`: of the script.
 pub fn habits(database: &dyn Database, rounds: &[Sent], (every, late_after): (i64, i64), wanted: &[Wanted]) -> Vec<Habit> {
     let mut all: Vec<Habit> = wanted.iter().map(|_| Habit { every, late_after, ..Habit::default() }).collect();
-    let (mut at, mut before) = (0, None);
-    for round in rounds {
-        // While the script itself stays away, nobody else does.
-        let since = before.replace(round.came).map_or(0, |before| round.came - before);
-        at += if since > late_after { every } else { since };
+    let moments = moments(rounds, (every, late_after));
+    for (round, at) in rounds.iter().zip(moments.iter().copied()) {
         // Many scripts send one line for each number, so only the whole round says who had what.
         let mut now: BTreeMap<(usize, String), Now> = BTreeMap::new();
         for (text, times) in &round.texts {
@@ -139,8 +136,17 @@ pub fn habits(database: &dyn Database, rounds: &[Sent], (every, late_after): (i6
             all[place].take(name, Visit { at, time: now.newest, age: round.came - now.newest }, now);
         }
     }
-    all.iter_mut().for_each(|habit| habit.until = at);
+    all.iter_mut().for_each(|habit| habit.until = moments.last().copied().unwrap_or(0));
     all
+}
+/// When these rounds were, on a clock that stands still while the script itself stays away. Then nobody else can come either.
+pub(super) fn moments(rounds: &[Sent], (every, late_after): (i64, i64)) -> Vec<i64> {
+    let (mut at, mut before) = (0, None);
+    rounds.iter().map(|round| {
+        let since = before.replace(round.came).map_or(0, |before| round.came - before);
+        at += if since > late_after { every } else { since };
+        at
+    }).collect()
 }
 
 impl Habit {
@@ -316,6 +322,9 @@ mod tests {
         // Its pauses are not all the same. The longest of them is usual, too.
         let uneven = hour(|n| if [0, 3, 8, 12].contains(&n) { "d,n=a v=1" } else { "e,n=a v=1" }.into());
         assert_eq!(uneven.needs(), Some(Patience { oldest: 31 * MINUTE, keep: 31 * MINUTE, because: Because::Seen }));
+        // Half of its pauses are long. With one more that is short it is less than half.
+        let pauses = |short: i64| needs(&hour(move |n| if n % 4 == 0 && n < 9 || (9..9 + short).contains(&n) { "d,n=a v=1" } else { "e,n=a v=1" }.into()));
+        assert_eq!([pauses(2), pauses(3)], [Some((26, false)), None]);
         // Three lines shortly after one another, once an hour: most of the time it looks quick.
         let bundle = hour(|n| if [0, 1, 2, 12].contains(&n) { "d,n=a v=1" } else { "e,n=a v=1" }.into());
         assert_eq!((needs(&bundle), bundle.got_older(11 * MINUTE)), (None, Some((names(&["a"]), 56 * MINUTE))));
@@ -352,6 +361,9 @@ mod tests {
         assert_eq!(needs(&result(180, 99)), Some((486, 11, Because::StoodStill)));
         // After two hours there was a new one, and that was seen.
         assert_eq!(needs(&result(90, 6)), Some((126, 11, Because::Seen)));
+        // One of two stands still. That is not most of them.
+        let both = |others: &'static str| hour(move |n| format!("d,n=a v=1 @{}\nd,n=b v=1 @60{others}", 60 + n * 5)).needs().map(|needs| needs.because);
+        assert_eq!([both(""), both("\nd,n=c v=1 @60")], [Some(Because::Seen); 2]);
         // It is from five weeks ago. Nobody waits that long by accident.
         let week = 7 * 24 * 60;
         assert_eq!(needs(&result(5 * week, 99)).map(|(.., because)| because), Some(Because::LongAgo));

@@ -35,9 +35,17 @@ pub fn strange(name: &str, who: &[String]) -> String {
     let short: Vec<String> = who.iter().map(|one| if one.chars().count() > 40 { format!("{}…", one.chars().take(40).collect::<String>()) } else { one.clone() }).collect();
     format!("{name:?}: {} of its things {} a name that cannot be used ({}), so nobody looks at them. A name has at most 200 letters, no signs that nobody can see, and \" / \" stands only between two labels", who.len(), if who.len() == 1 { "has" } else { "have" }, some(&short))
 }
-pub fn changing(name: &str, one: &Changing) -> String {
+pub fn version(name: &str, one: &Changing) -> String {
     let labels = one.labels.join(" and ");
-    format!("{name:?}: {labels} changes like the number of a version: a new one comes, and the old one does not come back. So it is no part of the name. That makes {} things, and with it there would be {}. If it does say whom a line is about, add it to \"thing_from\"", one.without, one.with)
+    format!("{name:?}: {labels} is taken for the number of a version, because a new one came, and the old one did not come back. So it is no part of the name. That makes {} things, and with it there would be {}. If it does say whom a line is about, add it to \"thing_from\"", one.without, one.with)
+}
+/// Nobody but the reader can know this.
+pub fn perhaps(name: &str, one: &Changing) -> String {
+    let (labels, instead) = (one.labels.join(" and "), one.thing_from.iter().map(|label| format!("{label:?}")).collect::<Vec<_>>().join(", "));
+    format!("{name:?}: lines that differ only in {labels} never came together. They are taken for different things, so somebody hears of it when one of them stays away. If {labels} does not say whom a line is about, but how it is, write \"thing_from\": [{instead}]. That makes {} things, and now there are {}", one.without, one.with)
+}
+pub fn only_some(name: &str, labels: &[String]) -> String {
+    format!("{name:?}: only some of its lines have {}, so that is no part of the name", some(labels))
 }
 /// Why these lines get more time than the script, and how much. `keep`: so long the copies stay, and nobody can look for longer than that.
 pub fn patience(name: &str, needs: Patience, keep: i64) -> String {

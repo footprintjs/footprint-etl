@@ -206,8 +206,11 @@ impl Tree {
     pub fn expected(&self, source: usize, names: &[Value]) -> Expected {
         let (place, values) = (&self.sources[source], names.len());
         let never = place.order.iter().enumerate().flat_map(|(n, name)| (0..values).map(move |value| (n, value, place.things[name] + 1 + value)));
-        let is_shown = |at: usize| matches!(&self.all[at].last, Some(Last { state: Said::Gap(trouble), .. }) if trouble.kind == Kind::NeverHad);
-        let never = never.filter(|(.., at)| !self.all[*at].has_had_a_number()).map(|(n, value, at)| ((n, value), is_shown(at))).collect();
+        let said = |at: usize| match &self.all[at].last {
+            last @ Some(Last { state: Said::Gap(trouble), .. }) if !is_off(last.as_ref()) => Some(trouble.kind),
+            _ => None,
+        };
+        let never = never.filter(|(.., at)| !self.all[*at].has_had_a_number()).map(|(n, value, at)| ((n, value), said(at))).collect();
         let away = self.away.get(&place.at).into_iter().flatten().flat_map(|(name, thing)| self.away.get(thing).into_iter().flatten().map(move |(value, at)| (name, value, *at)));
         let before = away.filter(|(.., at)| self.all[*at].has_had_a_number());
         let before = before.filter_map(|(name, value, _)| Some((name.clone(), names.iter().position(|one| *one.name == **value)?))).collect();

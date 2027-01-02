@@ -28,17 +28,17 @@ pub fn sort(answer: Answer, source: &Source, expected: &Expected, age: Age, now:
     if expected.names.is_empty() && let Some(why) = nobody_of_them(&all, age, is_gone) {
         return why.into();
     }
-    let lacks = answer.missed.or(answer.is_partly_packed.then_some(Kind::Packed));
+    let why_not = |name: &str| answer.whole.why_not(name, now.saturating_sub(age.oldest));
     let reading = match &source.things {
         // Nobody knows who of them is missing, so nobody can say how many there are.
         Things::ComeAndGo(_) if answer.missed.is_some() => Gap::from(answer.missed.unwrap_or(Kind::NotThere)).into(),
         Things::ComeAndGo(keep) => crowd(&all, source.values.len(), keep),
-        Things::Learned { .. } => list(&all, source.values.len(), (expected, lacks), age, |lines| {
+        Things::Learned { .. } => list(&all, source.values.len(), (expected, &why_not), age, |lines| {
             let name = &lines[0].line.thing;
             let is_there = || answer.sent.binary_search(name).is_ok() && !lines.iter().all(|l| l.is_ours());
             is_usable(name) && !is_gone(name) && (lines.iter().any(Dated::is_good) || is_there())
         }),
-        Things::Listed(_) => list(&all, source.values.len(), (expected, lacks), age, |_| false),
+        Things::Listed(_) => list(&all, source.values.len(), (expected, &why_not), age, |_| false),
     };
     match answer.missed {
         Some(missed) => ours(reading, missed),
@@ -142,8 +142,8 @@ fn counted<'a>(lines: &'a [Dated<'a>]) -> impl Iterator<Item = &'a Dated<'a>> {
     lines.iter().filter(move |l| only_marks || !mark(l))
 }
 
-/// `lacks`: why we do not have all that came.
-fn list(all: &[&[Dated]], values: usize, (expected, lacks): (&Expected, Option<Kind>), age: Age, may_learn: impl Fn(&[Dated]) -> bool) -> Reading {
+/// `why_not`: why nobody can say so far what this one never had.
+fn list(all: &[&[Dated]], values: usize, (expected, why_not): (&Expected, &dyn Fn(&str) -> Option<Kind>), age: Age, may_learn: impl Fn(&[Dated]) -> bool) -> Reading {
     if all.is_empty() {
         return Gap::from(Kind::NoLines).into();
     }
@@ -161,7 +161,7 @@ fn list(all: &[&[Dated]], values: usize, (expected, lacks): (&Expected, Option<K
         Err(_) => Thing { name: name.clone(), state: State::Gap(Gap::new(Kind::NotThere, count.clone())), values: vec![] },
     });
     let mut things: Vec<_> = known.chain(new.into_iter().map(|lines| thing(name(lines), lines, values, age))).collect();
-    expected.never_had(&mut things, lacks);
+    expected.never_had(&mut things, why_not);
     let there = things.iter().filter(|t| matches!(t.state, State::Number(_))).count();
     Reading { state: State::Number(there as i64), things, crowd: None, not_used: not_used as i64 }
 }
@@ -298,6 +298,7 @@ fn score(member: &Member, ranking: &[usize]) -> Option<i128> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ask::Whole;
     use crate::reasons::Trouble;
     use crate::shape;
 
@@ -336,19 +337,22 @@ mod tests {
         assert_eq!(listed(vec![])[0], "not_kept");
         // Nobody ever had the second number of "a", and "d" had it once. Whatever we lack can be "never" only for somebody of whom a
         // whole answer has shown it.
-        let learned = |is_shown| Expected::learned(["a", "d"].map(Into::into).into(), [((0, 1), is_shown)].into(), vec![true, true], [].into());
+        let learned = |is_shown: bool| Expected::learned(["a", "d"].map(Into::into).into(), [((0, 1), is_shown.then_some(Kind::NeverHad))].into(), vec![true, true], [].into());
         let lines = vec![line("a", 0, N(1), NotThere), line("d", 0, N(1), NotThere), line("n", 0, N(1), NotThere)];
-        let of = |is_shown, lacks: fn(&mut Answer)| {
-            let mut all = Answer::of(lines.clone());
-            lacks(&mut all);
+        let of = |is_shown, missed, lacks: &[(i64, Kind)]| {
+            let all = Answer { missed, whole: Whole { lacks: lacks.to_vec(), ..Whole::default() }, ..Answer::of(lines.clone()) };
             shown(&sort(all, &source(Things::Learned { gone: vec![] }), &learned(is_shown), AGE, NOW))[1..].join(" ")
         };
-        assert_eq!(of(false, |_| ()), "a: 1 [1, never_had] d: 1 [1, no_value] n: 1 [1, never_had]");
-        assert_eq!(of(false, |all| all.missed = Some(Kind::NotKept)), "a: 1 [1, not_kept] d: 1 [1, not_kept] n: 1 [1, not_kept]");
-        assert_eq!(of(true, |all| all.missed = Some(Kind::NotKept)), "a: 1 [1, never_had] d: 1 [1, not_kept] n: 1 [1, not_kept]");
+        let not_kept = [(NOW, Kind::NotKept), (NOW, Kind::Packed)];
+        assert_eq!(of(false, None, &[]), "a: 1 [1, never_had] d: 1 [1, no_value] n: 1 [1, never_had]");
+        assert_eq!(of(false, Some(Kind::NotKept), &not_kept), "a: 1 [1, not_kept] d: 1 [1, not_kept] n: 1 [1, not_kept]");
+        assert_eq!(of(true, Some(Kind::NotKept), &not_kept), "a: 1 [1, never_had] d: 1 [1, not_kept] n: 1 [1, not_kept]");
+        // That was some rounds ago. A number of then would still count, and a moment later it would not.
+        assert_eq!(of(false, None, &[(NOW - AGE.oldest, Kind::NotKept)]), "a: 1 [1, not_kept] d: 1 [1, no_value] n: 1 [1, not_kept]");
+        assert_eq!(of(false, None, &[(NOW - AGE.oldest - 1, Kind::NotKept)]), "a: 1 [1, never_had] d: 1 [1, no_value] n: 1 [1, never_had]");
         // Nobody waits for what we do not unpack. But whoever had a number is missed, as always.
-        assert_eq!(of(false, |all| all.is_partly_packed = true), "a: 1 [1, packed] d: 1 [1, no_value] n: 1 [1, packed]");
-        assert_eq!(of(true, |all| all.is_partly_packed = true), "a: 1 [1, never_had] d: 1 [1, no_value] n: 1 [1, packed]");
+        assert_eq!(of(false, None, &not_kept[1..]), "a: 1 [1, packed] d: 1 [1, no_value] n: 1 [1, packed]");
+        assert_eq!(of(true, None, &not_kept[1..]), "a: 1 [1, never_had] d: 1 [1, no_value] n: 1 [1, packed]");
         let lines = vec![line("a", 0, N(1), NotThere)];
         // Nobody knows who of those that come and go is missing, so there is no number at all.
         assert_eq!(shown(&sort(answer(lines), &source(Things::ComeAndGo(Keep::default())), &Expected::default(), AGE, NOW)), ["not_kept"]);

@@ -1,11 +1,13 @@
 //! The lines that a script sent through our door, as an answer. Nobody asks the script: it comes when its own timer says so.
 //!
-//! So the answer at each look is the newest line of everybody, with its own time. When the script stops coming, the lines get old, and
+//! So the answer at each look is the newest line of everybody, with its own time. As long as a round goes on, the one before it still speaks
+//! for what has not come again: only when a round is over, somebody can know what was not in it. When the script stops coming, the lines get old, and
 //! then the reason is that, with the age as evidence. Unless it is our own door that was closed: that is asked first. The answer depends
 //! only on the files that are there, so a new start of our program changes nothing.
-use crate::ask::{Answer, Failure, Field, Line, Source, Stamp};
+use crate::ask::{Answer, Failure, Field, Line, Source, Stamp, Whole};
 use crate::database::Format;
 use crate::pass::{AtTheDoor, Copy, Its, Noted, Rhythm, in_rounds};
+use crate::reasons::Kind;
 use std::collections::{BTreeMap, HashSet};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
@@ -24,10 +26,15 @@ struct Known {
     read: BTreeMap<PathBuf, i64>,
     /// The one that is read last.
     newest: Option<Copy>,
-    /// For each thing what its newest lines say.
-    things: BTreeMap<Arc<str>, Vec<One>>,
+    things: BTreeMap<Arc<str>, Said>,
     /// In which copies were lines that nobody can use, and how many.
     unusable: BTreeMap<PathBuf, usize>,
+}
+/// What the newest lines of one thing say: those of the last round in which it was, and those of its round before that.
+#[derive(Default)]
+struct Said {
+    now: Vec<One>,
+    before: Vec<One>,
 }
 struct One {
     line: Line,
@@ -64,7 +71,10 @@ impl Source for Arrived {
         if copies.iter().any(is_before) || !known.has_these(&copies, &rounds) {
             *known = Known::default();
         }
-        for (its, (begun, _)) in &rounds {
+        // The name of the newest round, as long as it goes on. And for each name when that round began, as far as its copies still tell.
+        let (mut going, mut begins) = (None, BTreeMap::new());
+        for (its, newest) in &rounds {
+            let begun = &newest.0;
             let round = copies[its.clone()].iter().find_map(|copy| known.read.get(&copy.path).copied()).unwrap_or(*begun);
             for copy in &copies[its.clone()] {
                 if known.read.contains_key(&copy.path) {
@@ -79,6 +89,8 @@ impl Source for Arrived {
                 };
                 known.take(answer, copy, round);
             }
+            going = goes_on(*newest, now, from.rhythm).then_some(round);
+            begins.insert(round, *begun);
         }
         let there: HashSet<&PathBuf> = copies.iter().map(|copy| &copy.path).collect();
         known.forget(|copy| there.contains(copy));
@@ -88,17 +100,27 @@ impl Source for Arrived {
             return Err(Failure::Packed);
         }
         let unusable = newest.iter().filter_map(|copy| known.unusable.get(&copy.path)).sum();
-        let lines = known.things.values().flatten().map(|one| one.line.clone());
+        let lines = known.things.values().flat_map(|said| said.lines(going));
         let counts_from = counts_from(&rounds, now, from.rhythm);
-        let sent = known.things.iter().filter(|(_, all)| all.iter().any(|one| one.came >= counts_from)).map(|(name, _)| name.clone()).collect();
+        let sent = known.things.iter().filter(|(_, said)| said.now.iter().any(|one| one.came >= counts_from)).map(|(name, _)| name.clone()).collect();
         let missed = noted.missed(from, counts_from).or(waits).map(Failure::kind);
-        let is_partly_packed = copies.iter().any(|copy| copy.is_packed && copy.came >= counts_from);
-        Ok(Answer { lines: lines.chain((0..unusable).map(|_| self.format.unusable())).collect(), missed, is_partly_packed, sent })
+        let packed = copies.iter().rev().find(|copy| copy.is_packed).map(|copy| (copy.came, Kind::Packed));
+        // Its first parts can be among those that we lack.
+        let since = |round: i64| begins.get(&round).map_or(round, |begun| *begun) - from.rhythm.together();
+        let whole = Whole {
+            since: known.things.iter().map(|(name, said)| (name.clone(), said.over(going).map(since))).collect(),
+            lacks: noted.lacks().into_iter().chain(packed).collect(),
+        };
+        Ok(Answer { lines: lines.chain((0..unusable).map(|_| self.format.unusable())).collect(), missed, whole, sent })
     }
+}
+/// Can more of this round still come?
+fn goes_on(round: (i64, i64), now: i64, rhythm: Rhythm) -> bool {
+    rhythm.belongs(round, (now, now))
 }
 /// What came before this does not count any more. As long as the newest round goes on, the one before it still does.
 fn counts_from(rounds: &[Its], now: i64, rhythm: Rhythm) -> i64 {
-    let goes_on = rounds.last().is_some_and(|(_, newest)| rhythm.belongs(*newest, (now, now)));
+    let goes_on = rounds.last().is_some_and(|(_, newest)| goes_on(*newest, now, rhythm));
     // Its first parts can be among those that are gone.
     rounds.iter().rev().nth(usize::from(goes_on)).map_or(i64::MIN, |(_, (begun, _))| begun - rhythm.together())
 }
@@ -124,10 +146,11 @@ impl Known {
             if line.time == Stamp::None {
                 line.time = Stamp::At(copy.came);
             }
-            let all = self.things.entry(line.thing.clone()).or_default();
-            // Whatever it said at an earlier round does not count any more, also when it called itself something else then.
-            all.retain(|one| one.round == round);
-            add(all, One { line, round, came: copy.came, copy: copy.path.clone() });
+            let said = self.things.entry(line.thing.clone()).or_default();
+            if said.now.first().is_some_and(|one| one.round != round) {
+                said.before = std::mem::take(&mut said.now);
+            }
+            add(&mut said.now, One { line, round, came: copy.came, copy: copy.path.clone() });
         }
         if unusable > 0 {
             self.unusable.insert(copy.path.clone(), unusable);
@@ -142,12 +165,42 @@ impl Known {
             return;
         }
         let is_gone = |copy: &Path| gone.binary_search_by(|one| one.as_path().cmp(copy)).is_ok();
-        self.things.retain(|_, all| {
-            all.retain(|one| !is_gone(&one.copy));
-            !all.is_empty()
+        self.things.retain(|_, said| {
+            said.now.retain(|one| !is_gone(&one.copy));
+            said.before.retain(|one| !is_gone(&one.copy));
+            if said.now.is_empty() {
+                said.now = std::mem::take(&mut said.before);
+            }
+            !said.now.is_empty()
         });
         self.unusable.retain(|copy, _| !is_gone(copy));
         self.read.retain(|copy, _| !is_gone(copy));
+    }
+}
+impl Said {
+    /// Is its newest round the one that goes on?
+    fn goes_on(&self, going: Option<i64>) -> bool {
+        going.is_some() && self.now.first().map(|one| one.round) == going
+    }
+    /// The name of the last of its rounds that is over.
+    fn over(&self, going: Option<i64>) -> Option<i64> {
+        if self.goes_on(going) { &self.before } else { &self.now }.first().map(|one| one.round)
+    }
+    /// Whatever it said at an earlier round does not count any more, also when it called itself something else then. But as long as a round
+    /// goes on, what is not there can still come.
+    fn lines(&self, going: Option<i64>) -> impl Iterator<Item = Line> {
+        let is_all = self.now.iter().any(|one| one.line.why.is_some());
+        let before = if self.goes_on(going) && !is_all { &self.before[..] } else { &[] };
+        let still = before.iter().filter(|one| one.line.why.is_none()).filter_map(|one| {
+            let mut line = one.line.clone();
+            for (n, field) in line.values.iter_mut().enumerate() {
+                if self.now.iter().any(|one| one.line.values[n] != Field::NotThere) {
+                    *field = Field::NotThere;
+                }
+            }
+            line.values.iter().any(|field| *field != Field::NotThere).then_some(line)
+        });
+        self.now.iter().map(|one| one.line.clone()).chain(still)
     }
 }
 /// As in the database: what has the same name, the same labels and the same time is one point, and each of its fields counts for itself.
@@ -333,7 +386,99 @@ mod tests {
         assert_eq!(both(&stage), [("a".into(), [none, two]), ("a".into(), [one, none])]);
         // It is there, but it says nothing that we know.
         stage.sends_in("unknown", later + 300_000, &format!("load,node=a x=7 {0}\nload,node=a x=8 {0}", later + 300_000));
+        // As long as that round goes on, the rest can still come.
+        assert_eq!(both(&stage), [("a".into(), [none, none]), ("a".into(), [none, two]), ("a".into(), [one, none])]);
+        stage.at(later + 360_001);
         assert_eq!(both(&stage), [("a".into(), [none, none])]);
+    }
+
+    /// Finding: the small part came, then somebody looked, and then the large one came. In between the number "was never there", or was missing.
+    #[test]
+    fn only_a_round_that_is_over_says_what_was_not_in_it() {
+        let stage = stage();
+        let says = |name: &str| {
+            let answer = stage.source.ask(Duration::ZERO).unwrap();
+            assert_eq!(answer, source(&stage.folder, &stage.clock).ask(Duration::ZERO).unwrap(), "a new start says something else");
+            let free = answer.lines.iter().filter(|line| &*line.thing == name).map(|line| line.values[1]).find(|field| *field != Field::NotThere);
+            (free, answer.whole.why_not(name, i64::MAX).map(Kind::word))
+        };
+        let (none, goes_on, two) = (None, Some("nothing_yet"), Some(Field::Number(2)));
+        stage.sends_in("unknown", T, "load,node=a cpu=1\nload,node=b cpu=1");
+        assert_eq!([says("a"), says("b")], [(none, goes_on), (none, goes_on)]);
+        stage.sends_in("unknown", T + 20_000, "load,node=a free=2");
+        assert_eq!([says("a"), says("b")], [(two, goes_on), (none, goes_on)]);
+        stage.at(T + 80_000);
+        assert_eq!(says("b"), (none, goes_on));
+        stage.at(T + 80_001);
+        assert_eq!([says("a"), says("b")], [(two, None), (none, None)]);
+        // The next one begins. What it has not brought yet still counts as it was, and what the one before has shown, too.
+        stage.sends_in("unknown", T + 300_000, "load,node=a cpu=3,x=1");
+        assert_eq!([says("a"), says("b")], [(two, None), (none, None)]);
+        // And this time it does not come.
+        stage.at(T + 360_001);
+        assert_eq!([says("a"), says("b")], [(none, None), (none, None)]);
+        // A word of its own is about all of it. So is a new name for the series.
+        stage.sends_in("unknown", T + 600_000, "load,node=b,x=1 free=2");
+        stage.sends_in("unknown", T + 900_000, "load,node=b,x=2 free=3,cpu=1");
+        let lines = |name: &str| stage.source.ask(Duration::ZERO).unwrap().lines.iter().filter(|line| &*line.thing == name).count();
+        assert_eq!(([says("b")], lines("b")), ([(Some(Field::Number(3)), None)], 1));
+    }
+    /// The word of an earlier round was about that round, and a word of this one is about all of it.
+    #[test]
+    fn a_word_about_why_there_is_nothing_belongs_to_its_round() {
+        let one = |round: i64, why: Option<Kind>, values: [Field; 2]| One { line: Line { thing: "a".into(), series: None, time: Stamp::At(round), why, values: values.into() }, round, came: round, copy: "x".into() };
+        let (some, none, word) = (|n| Field::Number(n), Field::NotThere, Some(Kind::SaidRefused));
+        let of = |now: One, before: One, going: Option<i64>| -> Vec<(Option<Kind>, Vec<Field>)> {
+            Said { now: vec![now], before: vec![before] }.lines(going).map(|line| (line.why, line.values)).collect()
+        };
+        assert_eq!(of(one(2, None, [some(1), none]), one(1, None, [some(7), some(8)]), Some(2)), [(None, vec![some(1), none]), (None, vec![none, some(8)])]);
+        assert_eq!(of(one(2, None, [some(1), none]), one(1, None, [some(7), some(8)]), None), [(None, vec![some(1), none])]);
+        assert_eq!(of(one(2, None, [some(1), none]), one(1, word, [none, some(8)]), Some(2)), [(None, vec![some(1), none])]);
+        assert_eq!(of(one(2, word, [none, none]), one(1, None, [some(7), some(8)]), Some(2)), [(word, vec![none, none])]);
+    }
+    /// Somebody removes copies, or they get too old. What only they said does not count any more.
+    #[test]
+    fn what_was_only_in_copies_that_are_gone_does_not_count() {
+        let stage = stage();
+        for (n, text) in ["load,node=a cpu=1,free=1", "load,node=a cpu=2,free=2", "load,node=a cpu=3"].iter().enumerate() {
+            stage.sends_in("unknown", T + n as i64 * 300_000, text);
+            stage.source.ask(Duration::ZERO).unwrap();
+        }
+        let says = || -> Vec<Vec<Field>> { stage.source.ask(Duration::ZERO).unwrap().lines.into_iter().map(|line| line.values).collect() };
+        let (two, three, none) = (Field::Number(2), Field::Number(3), Field::NotThere);
+        assert_eq!(says(), [vec![three, none], vec![none, two]]);
+        let copy = |at: i64| crate::pass::copies(&crate::pass::copies_of(&stage.folder.path("p"), "disks")).unwrap().into_iter().find(|copy| copy.came == at).unwrap();
+        let (second, third) = (copy(T + 300_000), copy(T + 600_000));
+        let text = std::fs::read(&second.path).unwrap();
+        std::fs::remove_file(&second.path).unwrap();
+        assert_eq!(says(), [vec![three, none]]);
+        std::fs::write(&second.path, text).unwrap();
+        assert_eq!(says(), [vec![three, none], vec![none, two]]);
+        std::fs::remove_file(&third.path).unwrap();
+        assert_eq!(says(), [vec![two, two]]);
+    }
+    /// Finding: the disks come in each third round, and what belongs to one of them was too large for our door. One round later "it was never
+    /// there", because then the newest round was whole.
+    #[test]
+    fn what_we_lack_of_a_round_counts_as_long_as_that_round_speaks_for_somebody() {
+        let stage = stage();
+        let why_not = |name: &str| stage.source.ask(Duration::ZERO).unwrap().whole.why_not(name, i64::MAX).map(Kind::word);
+        let too_large = |at: i64| {
+            let begun = Begun { id: format!("{at}-9"), from: Some("disks".into()), at, lines: None, bytes: 9, is_unread: false };
+            stage.journal.note(&Entry::Done(Done { begun, took: Took::NotSent, code: Some(413), ms: 0, copy: false })).unwrap();
+        };
+        stage.sends_in("unknown", T, "load,node=disk cpu=1");
+        stage.sends_in("unknown", T + 20_000, "load,node=other cpu=1");
+        // It came before the small part of the same round.
+        stage.at(T + 300_000);
+        too_large(T + 300_000);
+        stage.sends_in("unknown", T + 301_000, "load,node=disk cpu=1");
+        assert_eq!([why_not("disk"), why_not("other")], [Some("not_kept"); 2]);
+        for n in 2..4 {
+            stage.sends_in("unknown", T + n * 300_000, "load,node=other cpu=1");
+            stage.at(T + n * 300_000 + 60_001);
+            assert_eq!([why_not("disk"), why_not("other")], [Some("not_kept"), None], "round {n}");
+        }
     }
 
     #[test]
@@ -397,7 +542,7 @@ mod tests {
         stage.sends_in("unknown", T + 600_000, "load,node=a cpu=4");
         assert_eq!(stage.says(), [format!("a - 4 {}", T + 600_000)]);
         // One part of a round is packed. As long as that round counts, nobody can say what was not in it.
-        let is_partly = || stage.source.ask(Duration::ZERO).map(|answer| answer.is_partly_packed);
+        let is_partly = || stage.source.ask(Duration::ZERO).map(|answer| answer.whole.why_not("a", i64::MAX) == Some(Kind::Packed));
         stage.at(T + 660_001);
         assert_eq!(is_partly(), Ok(false));
         stage.at(T + 900_000);

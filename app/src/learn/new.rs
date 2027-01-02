@@ -1,5 +1,5 @@
 //! The source for lines that have none so far.
-use super::says::{COME_AND_GO, changing, got_older, not_each_time, patience, seconds, some, stopped, strange, texts};
+use super::says::{COME_AND_GO, got_older, not_each_time, only_some, patience, perhaps, seconds, some, stopped, strange, texts, version};
 use footprint_etl::database::{Because, Habit, Lacks, Number, Patience, Proposal};
 use serde_json::{Value, json};
 
@@ -37,7 +37,9 @@ pub fn sources(line: &Line, name: String, other: impl FnOnce() -> String, again:
     let more_time = |name: &str, needs: Option<Patience>| needs.map(|needs| patience(name, needs, line.keep));
     let (no_numbers, no_names) = (line.found.texts.iter().collect::<Vec<_>>(), habit.strange());
     let left_out = [
-        line.found.changing.as_ref().map(|one| changing(&name, one)),
+        line.found.version.as_ref().map(|one| version(&name, one)),
+        line.found.perhaps.as_ref().map(|one| perhaps(&name, one)),
+        (!line.found.only_some.is_empty()).then(|| only_some(&name, &line.found.only_some)),
         (!no_numbers.is_empty()).then(|| texts(&name, &no_numbers)),
         (!no_names.is_empty()).then(|| strange(&name, &no_names)),
     ];
@@ -59,10 +61,14 @@ pub fn sources(line: &Line, name: String, other: impl FnOnce() -> String, again:
     let said = [first(&steady)].into_iter().chain(more_time(&name, needs)).chain(left_out).chain(older).chain(lacks).chain(ended).chain(lost).collect();
     let mut made = vec![(source(line, &name, json!({"learned": {}}), &steady, needs), said)];
     if !rare.is_empty() {
-        let (other, needs) = (other(), again(&rare.iter().map(|number| number.name.clone()).collect::<Vec<_>>()).needs());
+        let (other, habit) = (other(), again(&rare.iter().map(|number| number.name.clone()).collect::<Vec<_>>()));
+        let needs = habit.needs();
         let how_often = seldom.iter().map(|one| format!("{} {} of {} times", one.number, one.came, one.of)).collect::<Vec<_>>().join(", ");
         let why = format!("{other:?} has {} of the same things. Most of the time it is not there, or much older than the rest ({how_often}), and whoever has had it would be missed then. So nobody is expected to have it", list(&rare));
-        made.push((source(line, &other, json!({"come_and_go": {}}), &rare, needs), [why].into_iter().chain(more_time(&other, needs)).collect()));
+        // One that broke long ago looks like one that comes seldom.
+        let left = habit.left(needs.map_or(line.late_after, |needs| needs.oldest));
+        let ended = (!left.is_empty()).then(|| format!("{}. {BEFORE}", stopped(&other, &left, habit.things())));
+        made.push((source(line, &other, json!({"come_and_go": {}}), &rare, needs), [why].into_iter().chain(more_time(&other, needs)).chain(ended).collect()));
     }
     made
 }
@@ -91,7 +97,7 @@ pub mod tests {
     pub fn hour<T>(lines: impl Fn(i64) -> String, of: impl FnOnce(&Proposal, &dyn Fn(&[String]) -> Habit) -> T) -> T {
         let texts: Vec<String> = (0..=12).map(lines).collect();
         let rounds: Vec<Sent> = texts.iter().enumerate().map(|(n, text)| Sent { came: 1_800_000_000_000 + n as i64 * 300_000, texts: vec![(text.as_bytes(), "ms")] }).collect();
-        let found = propose(&Influx, &rounds).remove(0);
+        let found = propose(&Influx, &rounds, (300_000, 660_000)).remove(0);
         of(&found, &|fields| habits(&Influx, &rounds, (300_000, 660_000), &[Wanted { line: &found.line, thing_from: &found.thing_from, fields }]).remove(0))
     }
     /// Each source in one line, and all that is said about it after its first sentence.
@@ -101,7 +107,7 @@ pub mod tests {
             sources(&line, "d".into(), || "d now and then".into(), habit).into_iter().map(|(one, said)| {
                 let values = one["values"].as_array().unwrap().iter().map(|value| value["name"].as_str().unwrap()).collect::<Vec<_>>().join(",");
                 assert!(said[0].contains(&values.replace(',', ", ")), "{said:?}");
-                assert_eq!((&one["arrives"], &one["line"], &one["thing_from"]), (&json!("disks"), &json!("d"), &json!(["n"])));
+                assert_eq!((&one["arrives"], &one["line"], &one["thing_from"][0]), (&json!("disks"), &json!("d"), &json!("n")));
                 let rest = if one["name"] == "d" { said[1..].join("\n") } else { said.join("\n") };
                 (format!("{} {} {values} {}", one["name"].as_str().unwrap(), one["things"], one["oldest_s"]), rest)
             }).collect()
@@ -143,14 +149,26 @@ pub mod tests {
         let broken = heat(|n| n < 7);
         assert!(broken.contains("some numbers have stopped coming (w of b)") && broken.contains("before the looks begin"), "{broken}");
     }
+    /// Finding: it broke so long ago that it was there in less than half of the copies. Then it only looked like one that comes seldom.
+    #[test]
+    fn what_broke_long_ago_is_named_as_well() {
+        let other = |is_there: fn(i64) -> bool| made(move |n| format!("d,n=a v=1{}", if is_there(n) { ",w=1" } else { "" })).remove(1).1;
+        let (broken, seldom) = (other(|n| n < 5), other(|n| n % 6 == 0));
+        assert!(broken.contains("w 5 of 13 times") && broken.contains("1 of its 1 things has stopped coming (a)") && broken.contains("before the looks begin"), "{broken}");
+        assert!(seldom.contains("w 3 of 13 times") && !seldom.contains("stopped coming"), "{seldom}");
+    }
     #[test]
     fn what_is_left_out_is_named() {
         let [(source, said)] = &made(|n| format!("d,n=a,version={} v=1,state=\"ok\"\nd,n={} v=1", 1 + n / 7, "x".repeat(201)))[..] else { panic!() };
         assert_eq!(source, "d {\"learned\":{}} v null");
         let said: Vec<&str> = said.lines().collect();
-        assert!(said.len() == 2 && said[0].ends_with("left out: state") && said[1].contains("1 of its things has a name that cannot be used"), "{said:?}");
+        assert!(said.len() == 3 && said[0].ends_with("only some of its lines have version, so that is no part of the name"), "{said:?}");
+        assert!(said[1].ends_with("left out: state") && said[2].contains("1 of its things has a name that cannot be used"), "{said:?}");
         let all = made(|n| format!("d,n=a,version={} v=1", 1 + n / 7)).remove(0).1;
-        assert!(all.contains("version changes like the number of a version") && all.contains("That makes 1 things, and with it there would be 2"), "{all}");
+        assert!(all.contains("version is taken for the number of a version") && all.contains("That makes 1 things, and with it there would be 2"), "{all}");
+        // And what is not left out, although somebody could know better.
+        let state = made(|n| format!("d,n=a,state={} v=1\nd,n=b,state=ok v=1", if n % 3 == 0 { "warn" } else { "ok" })).remove(0).1;
+        assert!(state.contains("lines that differ only in state never came together") && state.contains("write \"thing_from\": [\"n\"]. That makes 2 things, and now there are 3"), "{state}");
         // Where nobody is expected it is named, too.
         let jobs = made(|n| format!("{}\nd,n=j v=1,state=\"ok\"", things(n as usize..n as usize + 3, "v=1"))).remove(0).1;
         assert!(jobs.contains("left out: state"), "{jobs}");
@@ -178,6 +196,9 @@ pub mod tests {
         assert_eq!(source, "d {\"come_and_go\":{\"by\":[[\"a\"],[\"b\"],[\"c\"]],\"most\":100}} a,b,c,d null");
         assert!(said.contains("more than 2000 things. So nobody is expected"), "{said}");
         assert!(made(|_| things(0..2000, "v=1"))[0].0.contains("learned"));
+        // Nobody waits for them, but a number that is too old is not shown.
+        let seldom = &made(|n| if n % 12 == 0 { things(0..2001, "v=1") } else { "e,n=a v=1".into() })[0].1;
+        assert!(seldom.contains("more than 2000 things") && seldom.contains("\"oldest_s\": 3960"), "{seldom}");
     }
     #[test]
     fn a_number_that_comes_now_and_then_gets_a_source_of_its_own() {

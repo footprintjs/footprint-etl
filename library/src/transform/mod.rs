@@ -174,7 +174,9 @@ impl Step {
                 honest::compared(before, after, columns, self.new_names, clock)?
             }
         };
-        Ok((Answer { lines: honest::with_earlier(lines, aside), ..answer }, self.new_names))
+        let lines = honest::with_earlier(lines, aside);
+        let whole = if self.new_names { answer.whole.with_names(lines.iter().map(|line| &line.thing)) } else { answer.whole };
+        Ok((Answer { lines, whole, ..answer }, self.new_names))
     }
 }
 /// It is somebody else's code, so it may also crash. Nothing of what a crash says is kept.
