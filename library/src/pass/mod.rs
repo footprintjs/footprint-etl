@@ -25,7 +25,7 @@ pub use journal::{Begun, Done, Entry, Copy, Journal, Notes, copies, copies_of};
 pub use noted::Noted;
 pub use onward::{NoReply, Onward};
 pub use opening::{Is, Opened};
-pub use rounds::{Rhythm, Round, Rounds};
+pub use rounds::{Its, Rhythm, Round, Rounds, in_rounds};
 pub use silence::AtTheDoor;
 pub use took::Took;
 

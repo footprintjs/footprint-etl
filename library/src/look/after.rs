@@ -73,7 +73,14 @@ pub(super) fn who_is_missing(s: &mut Scope<'_>) -> Result<()> {
 }
 /// Those that somebody may have to hear about now.
 fn waiting(open: &[Open]) -> impl Iterator<Item = &Open> {
-    open.iter().filter(|o| !o.told && !o.hidden && !o.trouble.kind.is_calm())
+    open.iter().filter(|open| is_waiting(open))
+}
+fn is_waiting(open: &Open) -> bool {
+    !open.told && !open.hidden && !open.trouble.kind.is_calm()
+}
+/// A case is not about somebody: others can have been without a number for just as long, and nobody has to hear of them.
+fn who_is_due(open: &[Open], due: &[Case], at: i64, looks: i64) -> Vec<bool> {
+    open.iter().map(|open| is_waiting(open) && due.contains(&case(open, at, looks))).collect()
 }
 fn case(open: &Open, at: i64, looks: i64) -> Case {
     Case { area: open.area, misses: looks - open.from, seconds: at - open.since }
@@ -138,7 +145,7 @@ fn is_still_asked(desk: &Desk, now: &Now, open: &Open) -> bool {
     if open.area == Area::Rows {
         return source.crowd().is_some();
     }
-    let has_to_come = |name: &str| now.expected.get(place).is_some_and(|all| all.binary_search_by(|n| (**n).cmp(name)).is_ok());
+    let has_to_come = |name: &str| now.expected.get(place).is_some_and(|all| all.place(name).is_some());
     let came = |name: &str| reading_of(desk, now, open).is_some_and(|r| r.things.iter().any(|t| *t.name == *name));
     let mut names = open.who.split(BELOW).skip(1);
     names.next().is_none_or(|name| has_to_come(name) || came(name)) && names.next().is_none_or(|name| source.values.iter().any(|v| v.name == name))
@@ -154,8 +161,8 @@ pub(super) fn words(s: &mut Scope<'_>) -> Result<()> {
     let notes = &mut pocket.notes;
     let mut out = vec![];
     let looks = notes.looks;
-    let is_due = |open: &Open| cases.iter().zip(&verdicts).any(|(c, due)| *due && *c == case(open, at, looks));
-    let new: Vec<bool> = notes.open.iter().map(|open| !open.told && !open.hidden && is_due(open)).collect();
+    let due: Vec<Case> = cases.into_iter().zip(verdicts).filter(|(_, due)| *due).map(|(case, _)| case).collect();
+    let new = who_is_due(&notes.open, &due, at, looks);
     for area in [Area::Program, Area::Database, Area::Rows, Area::Numbers] {
         let of = |open: &&Open| open.area == area && !open.hidden;
         let over: Vec<_> = now.over.iter().filter(of).filter(|o| o.told).collect();
@@ -243,7 +250,10 @@ mod tests {
         let open = |kind: Kind| Open { area: Area::Numbers, who: kind.word().into(), trouble: kind.into(), since: 0, wall: 0, from: 0, told: false, hidden: false };
         let told = Open { told: true, ..open(Kind::Limit) };
         let hidden = Open { hidden: true, ..open(Kind::Limit) };
-        let all = [open(Kind::NothingYet), open(Kind::Packed), open(Kind::NeverCame), told, hidden];
+        let all = [open(Kind::NothingYet), open(Kind::Packed), open(Kind::NeverHad), open(Kind::NeverCame), told, hidden];
         assert_eq!(waiting(&all).map(|open| open.who.as_str()).collect::<Vec<_>>(), ["never_came"]);
+        // Finding: together with somebody who had been missing just as long, they were in the message all the same.
+        assert_eq!(who_is_due(&all, &[case(&all[3], 60, 3)], 60, 3), [false, false, false, true, false, false]);
+        assert_eq!(who_is_due(&all, &[case(&all[3], 60, 2)], 60, 3), [false; 6]);
     }
 }

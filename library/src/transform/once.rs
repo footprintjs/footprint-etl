@@ -1,6 +1,6 @@
 //! All transforms of one answer, and then the sorting, outside of a look: for the first try of new settings.
 use super::{Transforms, with_new_names};
-use crate::ask::{Age, Answer, Clock, sort};
+use crate::ask::{Age, Answer, Clock, Expected, sort};
 use crate::facts::Reading;
 use crate::reasons::{Facts, Gap, Step, Trouble};
 use crate::shape::Source;
@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 
 impl Transforms {
     /// The same as [`sort`] for an answer that these transforms change first. A look comes to the same reading.
-    pub fn then_sort(&self, answer: Answer, source: &Source, expected: &[Arc<str>], age: Age, now: i64) -> Reading {
+    pub fn then_sort(&self, answer: Answer, source: &Source, expected: &Expected, age: Age, now: i64) -> Reading {
         if self.steps.is_empty() || answer.lines.is_empty() {
             return sort(answer, source, expected, age, now);
         }

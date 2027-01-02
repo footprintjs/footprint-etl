@@ -1,10 +1,11 @@
 """Does it still look, and what is wrong right now? Whoever asks that has only the little notebook, as it lies on the disk, and sees
 whether a program has it right now."""
 from messages import about, text
+from words import CALM
 
 
 def health(notes, now, runs):
-    line, open_ = notes.line, [o for o in notes.open if not o.hidden]
+    line, open_ = notes.line, [o for o in notes.open if not o.hidden and o.trouble[0] not in CALM]
     same = line is not None and line.goes_on_to(now)
     # Within one start of the computer nobody can set the steady clock. Without it only the wall can tell.
     passed = None if line is None else now.steady - line.clocks.steady if same else now.wall - line.clocks.wall

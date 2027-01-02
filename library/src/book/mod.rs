@@ -26,12 +26,12 @@ pub use tables::VERSION;
 pub use tree::{LEFT_OUT, NOT_USED};
 pub use view::{Alive, Gap, Way, Reader, Sums, View};
 
+use crate::ask::Expected;
 use crate::door::sqlite::{Db, How, Refused, Result};
 use crate::facts::Reading;
-use crate::shape::Shape;
+use crate::shape::{Shape, Things};
 use crate::time::{Clocks, Line};
 use std::path::Path;
-use std::sync::Arc;
 use std::time::Duration;
 use tree::Tree;
 
@@ -121,9 +121,11 @@ impl Book {
     pub fn covered(&mut self) -> Result<Option<i64>> {
         Ok(self.tree()?.covered)
     }
-    /// Who has to come from this source, in the order of their names.
-    pub fn expected(&mut self, source: usize) -> Result<Vec<Arc<str>>> {
-        Ok(self.tree()?.sources[source].order.clone())
+    /// Who has to come from this source? Whoever is on a list of the settings has to come with all numbers.
+    pub fn expected(&mut self, source: usize) -> Result<Expected> {
+        self.tree()?;
+        let (tree, its) = (self.tree.as_ref().expect("it is there now"), &self.shape.sources[source]);
+        Ok(if matches!(its.things, Things::Learned { .. }) { tree.expected(source, &its.values) } else { tree.sources[source].order.clone().into() })
     }
     /// Where our own time line stood at the last look, or when somebody stopped the program after it. Nothing: the book is empty.
     pub fn line(&mut self) -> Result<Option<Line>> {

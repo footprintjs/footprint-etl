@@ -129,6 +129,36 @@ before](#what-you-should-know-before) first: while this does not run, that scrip
    footprint-etl learn etl/settings.json
    ```
 
+   **Read what it says.** Whoever is expected and does not come is a trouble, and you hear of it. So `learn` counts how the lines came so
+   far, and tells you what it makes of that: who is expected, and after how long a number is too old. A number that one of your systems has
+   never had, like the temperature of a disk without a sensor, is not missed there. **But what is broken already when `up` starts looks the
+   same: as if it had never been there.** `learn` names the numbers that were there in an older copy and are not there any more. Look after
+   those yourself. It also names everybody of whom you would have heard so far. And it says when two things could be one whose label has
+   changed: only you can know that. (All this is newer than 0.1.1. And that version
+   cannot go on with facts that a newer one has written: if you may want to go back, keep a copy of `etl/facts.db`, made
+   while `up` does not run.)
+
+   It cannot know everything from a few rounds. When a thing can end by itself, like an event, a session or a snapshot, write this in
+   `etl/sources.json`, in place of `"things": {"learned": {}}`, and before you start `up`:
+
+   ```json
+   "things": {"come_and_go": {}}
+   ```
+
+   When lines come less often than their script, write beside `"things"` after how many seconds their numbers are too old, for example
+   `"oldest_s": 4000` for lines that come once an hour. When that is longer than an hour, the copies of the lines have to stay as long:
+   `"keep_s": 4000` in `"pass"` in `etl/settings.json`.
+
+   When `up` has already run with `learned`, the source also needs a new `"name"` before it can have `come_and_go`. Otherwise it is refused,
+   and until that is repaired the page stands still and there are no new facts. The lines still go to your database. You can use
+   `learn` again at any time: what stands in the file stays as it is, but it says when some things have stopped coming, or when there is a new
+   number.
+
+   **When you add a second system of the same kind later, look at `"thing_from"` in `etl/sources.json`.** With one array the name of a pool can be
+   only `["pool"]`, because nothing else was needed to tell the lines apart. When a second array has pools with the same names, both are one
+   thing for us, and you may never hear that one of them is gone. `learn` does not notice this. Write the label in that tells the two
+   apart, `["array", "pool"]`, and give the source a new `"name"`. With the old one the old names would be missed from then on. Then start `up` again.
+
    With **InfluxDB 3**, write the unit of the times into the address when your script lets you (`precision=second` or the like). Without it
    InfluxDB 3 guesses the unit from the length of the number. For the address `/api/v3/write_lp` we do the same. For the older ones
    (`/write`, `/api/v2/write`) we take billionths of a second, as InfluxDB 1 and 2 do.

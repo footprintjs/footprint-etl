@@ -19,6 +19,7 @@ KINDS = {
     'no_lines': ('empty', IN_ANSWER, 'there was no line of ours in it'),
     'not_there': ('not_in_answer', IN_ANSWER, 'no line was about it'),
     'no_value': ('not_in_answer', IN_ANSWER, 'a line was about it, but without this number'),
+    'never_had': ('nothing_yet', IN_ANSWER, 'a line was about it, and it has never had this number so far'),
     'no_number': ('unreadable', IN_ANSWER, 'what stood there was no number'),
     'no_time': ('unreadable', IN_ANSWER, 'it carried no time that can be read'),
     'different': ('two_answers', IN_ANSWER, 'two of its lines did not agree'),
@@ -68,6 +69,8 @@ WHY = {
     'nobody_asked': 'nobody asked at that time',
     'unknown': 'we do not know why',
 }
+# There is no number, and nobody has to do anything about it. The others with this meaning are only about the door.
+CALM = {'never_had'}
 PLACES = {NO_ANSWER: 'while asking', IN_ANSWER: 'in the answer', PROGRAM: 'in our own program'}
 # No number, although nothing went wrong.
 QUIET = {

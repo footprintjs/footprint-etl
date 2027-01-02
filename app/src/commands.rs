@@ -12,7 +12,7 @@ use footprint_etl::time::{RealTime, Time, Wall, read};
 use serde_json::{Value, json};
 use crate::screen::{self, answer};
 use crate::settings::{self, App};
-use crate::{Kit, passing, service, setup, show, up};
+use crate::{Kit, learn, passing, service, setup, show, up};
 use std::path::Path;
 use std::process::ExitCode;
 
@@ -76,7 +76,7 @@ pub fn command(kit: &Kit, words: &[&str]) -> Result<ExitCode, String> {
     let app = settings::read(kit, path)?;
     match (command, rest) {
         ("show", []) => show::show(kit, &app)?,
-        ("learn", []) => setup::learn(kit, path, &app)?,
+        ("learn", []) => learn::learn(kit, path, &app)?,
         ("addresses", []) => setup::addresses(kit, &app)?,
         ("service", []) => service::service(kit.name, path)?,
         ("new", []) => new(&app)?,

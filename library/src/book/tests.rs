@@ -99,7 +99,7 @@ fn a_new_start_goes_on_where_the_last_one_ended() {
     save(&mut open(&folder, shape(&["a", "b"])), 1000, vec![], vec![numbers(&[("a", 5), ("b", 7)])]).unwrap();
     // "b" left the list, "c" is new on it.
     let mut book = open(&folder, shape(&["a", "c"]));
-    assert_eq!((book.covered(), book.expected(0).unwrap().len()), (Ok(Some(1010)), 2));
+    assert_eq!((book.covered(), book.expected(0).unwrap().names.len()), (Ok(Some(1010)), 2));
     save(&mut book, 1010, vec![], vec![numbers(&[("a", 5), ("c", 1)])]).unwrap();
     save(&mut book, 1020, vec![], vec![numbers(&[("a", 5), ("c", 1)])]).unwrap();
     let new = rows(&book).split_off(7);
@@ -122,7 +122,7 @@ fn whoever_was_taken_off_is_expected_again_only_when_it_came_again() {
     let mut learns = shape(&[]);
     learns.sources[0].things = Things::Learned { gone: vec![] };
     let mut book = open(&folder, learns.clone());
-    let who = |book: &mut Book| book.expected(0).unwrap().iter().map(|name| name.to_string()).collect::<Vec<_>>();
+    let who = |book: &mut Book| book.expected(0).unwrap().names.iter().map(|name| name.to_string()).collect::<Vec<_>>();
     assert_eq!(who(&mut book), ["a"]);
     // It is back, and its old rows are still its rows. But nobody asks for its other number any more, so that one must not hold again.
     save(&mut book, 1020, vec![], vec![numbers(&[("a", 5), ("b", 6)])]).unwrap();
@@ -131,6 +131,53 @@ fn whoever_was_taken_off_is_expected_again_only_when_it_came_again() {
     assert_eq!((who(&mut book), book.db.one("SELECT count(*) FROM series WHERE kind = 'thing'", &[], |row| row.number(0))), (vec!["a".into(), "b".into()], Ok(Some(2))));
     // The same after a new start.
     assert_eq!(who(&mut open(&folder, learns)), ["a", "b"]);
+}
+
+/// Where things are learned, their numbers are, too: what one of them never had is not missing there.
+#[test]
+fn the_book_knows_who_has_ever_had_which_number() {
+    let folder = Scratch::new("ever");
+    let learns = |gone: &[&str]| {
+        let mut shape = shape(&[]);
+        shape.sources[0].things = Things::Learned { gone: gone.iter().map(|name| (*name).into()).collect() };
+        shape.sources[0].values.extend([value("w"), value("x")]);
+        shape
+    };
+    let thing = |name: &str, numbers: [Option<i64>; 3]| Thing { name: name.into(), state: State::Number(1), values: numbers.map(|n| n.map_or(State::Gap(Kind::NoValue.into()), State::Number)).into() };
+    let came = |things: Vec<Thing>| vec![Reading { state: State::Number(things.len() as i64), things, crowd: None, not_used: 0 }];
+    let expected = |names: &[&str], never: &[((usize, usize), Kind)], anybody: [bool; 3], before: &[(&str, usize)]| {
+        Expected::learned(names.iter().map(|name| (*name).into()).collect(), never.iter().map(|(at, said)| (*at, Some(*said))).collect(), anybody.into(), before.iter().map(|(name, n)| ((*name).into(), *n)).collect())
+    };
+    let mut book = open(&folder, learns(&[]));
+    assert_eq!(book.expected(0).unwrap(), expected(&[], &[], [false; 3], &[]));
+    save(&mut book, 1000, vec![], came(vec![thing("a", [Some(1), Some(1), None]), thing("b", [Some(1), None, None])])).unwrap();
+    let first = expected(&["a", "b"], &[((0, 2), Kind::NoValue), ((1, 1), Kind::NoValue), ((1, 2), Kind::NoValue)], [true, true, false], &[]);
+    assert_eq!(book.expected(0).unwrap(), first);
+    // "a" loses one. It had it, so it is missing, and somebody else still has never had it.
+    save(&mut book, 1010, vec![], came(vec![thing("a", [Some(1), None, None]), thing("b", [None, None, None])])).unwrap();
+    assert_eq!(book.expected(0).unwrap(), first);
+    assert_eq!(open(&folder, learns(&[])).expected(0).unwrap(), first);
+    // A look with nothing missing on our side has shown it, and that stays known.
+    let never = |name: &str| Thing { values: vec![State::Number(1), State::Gap(Kind::NeverHad.into()), State::Gap(Kind::NotKept.into())], ..thing(name, [None; 3]) };
+    save(&mut book, 1015, vec![], came(vec![thing("a", [Some(1), None, None]), never("b")])).unwrap();
+    let shown = expected(&["a", "b"], &[((0, 2), Kind::NoValue), ((1, 1), Kind::NeverHad), ((1, 2), Kind::NotKept)], [true, true, false], &[]);
+    assert_eq!((book.expected(0).unwrap(), open(&folder, learns(&[])).expected(0).unwrap()), (shown.clone(), shown));
+    // Nobody asks for "a" any more. What it had is still known: for itself, in case it comes again, and for all the others.
+    let mut book = open(&folder, learns(&["a"]));
+    save(&mut book, 1020, vec![], came(vec![thing("b", [Some(1), None, Some(1)])])).unwrap();
+    let after = expected(&["b"], &[((0, 1), Kind::NoValue)], [true; 3], &[("a", 0), ("a", 1)]);
+    assert_eq!((book.expected(0).unwrap(), open(&folder, learns(&["a"])).expected(0).unwrap()), (after.clone(), after));
+    // For a while nobody asked for the second number. What was said about it before that says nothing about now.
+    let mut without = learns(&["a"]);
+    without.sources[0].values.remove(1);
+    let only = |name: &str| Thing { values: vec![State::Number(1), State::Number(1)], ..thing(name, [None; 3]) };
+    save(&mut open(&folder, without), 1025, vec![], came(vec![only("b")])).unwrap();
+    let again = open(&folder, learns(&["a"])).expected(0).unwrap();
+    assert_eq!(again, Expected::learned(vec!["b".into()], [((0, 1), None)].into(), vec![true; 3], [("a".into(), 0), ("a".into(), 1)].into()));
+    // Whoever is on a list has to have all of them.
+    let mut listed = learns(&[]);
+    listed.sources[0].things = Things::Listed(vec!["b".into()]);
+    assert_eq!(open(&folder, listed).expected(0).unwrap(), Expected::from(&["b"][..]));
 }
 
 /// Two gaps of the same kind can be told by the same look. What was seen at the one says nothing about the other.

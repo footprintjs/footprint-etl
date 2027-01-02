@@ -1,7 +1,7 @@
 //! Whole looks in which an answer is changed before it is saved.
 use super::tests::{START, good, little, little_crowd, row};
 use super::*;
-use crate::ask::{Failure, Field, Line, Stamp};
+use crate::ask::{Failure, Field, Line, Stamp, Whole};
 use crate::reasons::Kind;
 use crate::shape::Things;
 use crate::transform::{Broke, Column, Compute, Factor, Formula, Step, Transform};
@@ -55,6 +55,21 @@ fn an_answer_is_changed_step_by_step_before_it_is_saved() {
     assert_eq!((world.rows(&A), world.rows(&B)), (vec![row(0, "-11")], vec![row(0, "-21")]));
     assert_eq!(world.rows(&[("source", "s1"), ("thing", "b"), ("value", "n")]), [row(0, "2")], "this one has no transform");
     assert_eq!(world.messages(), []);
+}
+
+/// What we lack of an answer is lacking after a transform as well. A part of this one was packed: nobody can say "never" of it.
+#[test]
+fn what_we_lack_is_known_after_a_transform() {
+    let half = |_| Ok(vec![("a", Field::Number(1)), ("b", Field::NotThere)]);
+    let mut world = little(vec![Box::new(half), Box::new(half)]);
+    for (source, its) in world.sources.iter().zip(&mut world.settings.shape.sources) {
+        its.things = Things::Learned { gone: vec![] };
+        source.is_packed.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+    world.transforms = vec![some(vec![times("10")]), Transforms::default()];
+    world.run(10);
+    let why = |source: &str| world.rows(&[("source", source), ("thing", "b"), ("value", "n")]);
+    assert_eq!((why("s0"), why("s1")), (vec![row(0, "packed")], vec![row(0, "packed")]));
 }
 
 /// So a screen can draw it, and nobody pays for what is not there.
@@ -153,6 +168,26 @@ fn an_old_number_does_not_look_new_after_a_transform() {
     assert_eq!(world.rows(&A[..2]), [row(0, "old")]);
 }
 
+/// The first round still goes on, so the second number can still come. That is so under a new name, too.
+#[test]
+fn while_a_round_goes_on_nobody_says_never_of_a_new_name() {
+    use crate::ask::{Age, Answer, Expected};
+    use crate::facts::State;
+    let value = |name: &str| crate::shape::Value { name: name.into(), what: "x".into(), unit: "x".into(), decimals: 0 };
+    let source = crate::shape::Source { name: "s".into(), things: Things::Learned { gone: vec![] }, values: vec![value("n"), value("m")] };
+    let columns = ["n", "m"].map(|name| Column { name: name.into(), decimals: 0, made: false }).to_vec();
+    let renamed = Transforms { columns, steps: vec![each(|line| line.thing = "all".into()).with_new_names()] };
+    let says = |since: Option<i64>| {
+        let line = Line { thing: "a".into(), series: None, time: Stamp::None, why: None, values: vec![Field::Number(1), Field::NotThere] };
+        let whole = Whole { since: [("a".into(), since)].into(), lacks: vec![] };
+        let expected = Expected::learned(vec!["all".into()], [((0, 1), None)].into(), vec![true, true], [].into());
+        let done = renamed.then_sort(Answer { whole, ..Answer::of(vec![line]) }, &source, &expected, Age { oldest: 0, ahead: 0 }, 5);
+        let State::Gap(gap) = &done.things[0].values[1] else { panic!("{done:?}") };
+        gap.trouble.kind
+    };
+    assert_eq!([says(None), says(Some(5))], [Kind::NothingYet, Kind::NeverHad]);
+}
+
 /// Rule 49.
 #[test]
 fn a_sum_with_a_new_name_is_expected_like_any_other() {
@@ -219,8 +254,7 @@ fn outside_of_a_look_the_same_comes_of_it() {
     let flow = || Flow::new().then(Stage::new("same", |s| { let lines = s.get("came").cloned().unwrap_or_default(); s.set("lines", lines) }));
     let line = |thing: &str, n: i64| Line { thing: thing.into(), series: None, time: Stamp::None, why: None, values: vec![Field::Number(n)] };
     let reading = |steps: Vec<Step>, expected: &[&str]| {
-        let expected: Vec<Arc<str>> = expected.iter().map(|n| (*n).into()).collect();
-        some(steps).then_sort(Answer::of(vec![line("a", 1), line("b", 2)]), &source, &expected, Age { oldest: 0, ahead: 0 }, 5)
+        some(steps).then_sort(Answer::of(vec![line("a", 1), line("b", 2)]), &source, &expected.into(), Age { oldest: 0, ahead: 0 }, 5)
     };
     let says = |steps: Vec<Step>, expected: &[&str]| {
         let reading = reading(steps, expected);
@@ -236,21 +270,21 @@ fn outside_of_a_look_the_same_comes_of_it() {
     assert_eq!(says(vec![same().with_new_names(), each(plus_one)], &["a", "c"]), "1 2 transform_gave_none", "a later one does not make it forgotten");
     // With other names the answer can be a word only, and still nobody says that the source should have given the new name.
     let word = Answer::of(vec![Line { why: Some(Kind::SaidBusy), ..line("a", 0) }]);
-    let done = some(vec![same().with_new_names()]).then_sort(word, &source, &["all".into()], Age { oldest: 0, ahead: 0 }, 5);
+    let done = some(vec![same().with_new_names()]).then_sort(word, &source, &["all"][..].into(), Age { oldest: 0, ahead: 0 }, 5);
     assert!(matches!(&done.things[0].state, State::Gap(gap) if gap.trouble.kind == Kind::TransformGaveNone), "{done:?}");
     // The clock is that of the answer. Two lines into one, without a time that counts: it is as old as the older one.
     let older = Line { time: Stamp::At(4), values: vec![Field::NotThere], ..line("a", 0) };
     let together = with(|mut lines| { lines.truncate(1); lines[0].time = Stamp::Unreadable; Ok(lines) });
     let answer = Answer::of(vec![Line { time: Stamp::At(5), ..line("a", 1) }, older]);
-    let done = some(vec![together]).then_sort(answer, &source, &["a".into()], Age { oldest: 0, ahead: 0 }, 5);
+    let done = some(vec![together]).then_sort(answer, &source, &["a"][..].into(), Age { oldest: 0, ahead: 0 }, 5);
     assert!(matches!(&done.things[0].state, State::Gap(gap) if gap.trouble.kind == Kind::TransformLeftOut), "{done:?}");
     // The second one makes the value, in one line of two. The first one is not to blame for not having made it.
     let mut two = Transforms { columns: vec![Column { name: "n".into(), decimals: 0, made: true }], steps: vec![same(), with(|mut lines| { lines[0].values = vec![Field::Number(7)]; Ok(lines) })] };
     let answer = Answer::of(vec![line("a", 0), Line { time: Stamp::None, ..line("a", 0) }]);
-    let done = two.then_sort(answer.clone(), &source, &["a".into()], Age { oldest: 0, ahead: 0 }, 5);
+    let done = two.then_sort(answer.clone(), &source, &["a"][..].into(), Age { oldest: 0, ahead: 0 }, 5);
     assert_eq!(done.things[0].values, [State::Number(7)]);
     two.steps[1] = same();
-    let done = two.then_sort(answer, &source, &["a".into()], Age { oldest: 0, ahead: 0 }, 5);
+    let done = two.then_sort(answer, &source, &["a"][..].into(), Age { oldest: 0, ahead: 0 }, 5);
     assert!(matches!(&done.things[0].values[0], State::Gap(gap) if gap.trouble.kind == Kind::TransformGaveNone), "{done:?}");
     // A name that an earlier transform made up does not go into the next one.
     let made_up = with(|mut lines| { lines.push(Line { thing: "c".into(), ..lines[0].clone() }); Ok(lines) });

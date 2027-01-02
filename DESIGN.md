@@ -652,6 +652,79 @@ a check looks for that in all files of the library.
 5. **Proof:** the checks have a second, invented database that is different in everything: another address, one JSON text for many
    lines, times as texts. The door, the looks and `learn` work with it, and nothing in them was changed for that.
 
+**What `learn` may expect.** To expect something is a claim, and when it is wrong, somebody hears of a trouble that is none. Two rules
+keep that from happening.
+
+*The looks know who has ever had which number.* Where things are learned, their numbers are learned, too. When a line of a thing comes
+without a number that this thing has never had, while others have it, the answer is `never_had`: it is written down, and nobody is told. As
+soon as it has had the number once, it can miss it. A number that *nobody* has ever had stays a trouble, because then its name in the
+settings is probably wrong. On a fixed list everybody has to have all numbers, because somebody has said so. So `learn` leaves no number
+out.
+
+"Never" is said only by a round that is over, and only when we have all of it. While a round goes on, a number that has not come in it yet can
+still come. So until then the round before speaks for it, and before the first round is over the answer is `nothing_yet`. When our door did
+not take a request, or did not keep or note it, the number can have been in it. Then the reason is what we lack ourselves, and that is told.
+For somebody who has never had the number, while others have it, the reason is `packed` when a part was packed, and nobody is told. And for
+somebody who has never had it, what we lack counts for as long as a number of then, and not only until the next round: a line can come less
+often than its script. (Whoever has had it misses it. Then the reason is ours only until the next round, and after that it is that the line
+came without it.) What a whole round has shown before stays "never". A request that never reached our door is unknown to us, so about that
+nobody can say anything.
+
+What nobody misses and what somebody misses are two troubles. When the one becomes the other, the one is over, and the other one begins at
+that moment: the quiet time before is no reason for a message, and somebody who was told of a trouble hears that nobody waits any more.
+The notebook, the book without its notebook, and the judge each have this rule.
+
+*`learn` counts how the lines came*, in all rounds of which there are copies, and by the time that stands in the lines:
+
+| What the rounds show | What is proposed |
+|---|---|
+| everybody comes in time | everybody is learned, with all numbers |
+| the numbers of most things get older than those of a script with this timer | the same, with an `oldest_s` that fits |
+| the lines came only once in a longer time | the same, and the `oldest_s` is a guess. It is called one |
+| some have stopped coming | they are still learned, and `learn` names them: a system that is down looks the same |
+| some have stopped and others have begun, together more than half of them | they come and go: nobody is expected |
+| a number is there in less than half of the times of those who have had it | it gets a source of its own, where nobody is expected |
+| the lines come each time with the same old time | the `oldest_s` is a guess: twice as old as so far |
+| that time is older than 31 days | no `oldest_s`. `learn` says that such a number does not count |
+
+*Then it tries its own proposal on the same rounds*, and names everybody of whom somebody would have heard: whose numbers got older than
+that before new ones came, and who has had a number that was not there each time. There is no threshold for this, so what is usual for
+half of them is named as well. It also names numbers that have stopped coming, labels and fields that it left out, and things whose name
+cannot be used.
+
+*Who is who?* The name is made of the fewest labels that tell all apart. Somebody who is two things for us is said to be gone one day, and
+somebody hears of that. But two who are one thing for us would never be missed. And lines cannot prove that two are one: a second system that
+was added just now looks exactly like a label that has changed. So a label that tells two apart is left out only when it says itself that it is a version (`version`,
+`firmware` or `revision` is one of its words) and the old ones are gone: each has come more than once and never again since the next one came,
+and by now it has been away for longer than ever before, and for longer than it may be late. Of another label that could be one, `learn` only
+says so, with the line to write for somebody who knows better. It is a guess for a person, and it changes nothing. Of a label that sounds like a
+name (`host`, `pod_name`, `container_id`) it says nothing, only that one of them has stopped coming. It looks for `id` anywhere in the word, so
+it says nothing of `valid` or `idle` either. And a label that only some lines have is no part of the name, and `learn` says what follows from that.
+A label that only sounds like a version (`osversion`) is not left out, but it is never the whole name while there is another label.
+
+About a source that is there `learn` only says what it sees, and it goes by what somebody has said there already: who is `gone`, and after
+how long a number is too old.
+
+What `learn` cannot know, or does not see yet:
+
+- **A system that is added later can become one with an old one.** The name has only what tells those apart who are there when `learn` looks. With
+  one array the label `array` is the same in all lines, so it is no part of the name. When a second array comes that has pools with the same
+  names, each pool of the one is the same thing for us as that of the other. When their numbers are the same, as with `ok=1`, nobody hears of it when
+  one of the arrays is gone. When they differ, somebody hears that two lines did not agree. But when one array is gone after that, the message is
+  "Numbers again". And `learn` does not notice any of it: it says that there is nothing new. So whoever adds a second system of the same kind has to
+  look at `thing_from`.
+- When one single line has no label at all, `learn` leaves out all lines with this name, and says that they have no labels.
+- An event that lasts for days looks like a system, and from one round nobody can know how often a line comes.
+- **What is broken when the looks begin looks as if it had never been there.** So nobody hears of it. `learn` names it when a copy still has
+  the number. The same is true for a source that gets a new name.
+- A number that comes for the first time and is gone again while the book is away was never there for the book. So nobody hears of it.
+- A line that nobody can read says of nobody that he was there. When `heat=31 C` comes from the very beginning, this heat was never there. The
+  database refuses such a line, and that is told.
+- When a system is replaced by another one, and the two differ only in a label with the word "version", they are one for `learn`. It says which
+  label it left out, and how many things there would be with it.
+- When a label says how something is, like `state=ok`, each state is a thing of its own, and somebody hears that one of them is gone. `learn`
+  says so before, but not when one of them had two states in the same round.
+
 What does not fit: a database that is not reached with web requests. The door stands in the way of HTTP. Our own facts stay in SQLite. That
 is our own file, and nobody else has to have it.
 

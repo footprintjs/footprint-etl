@@ -128,6 +128,9 @@ back with another one, it gets the oldest of them. The same when it comes back w
 without one and says what it said. So when there are several lines about one thing, give each its `at_ms` back exactly as it came, or
 their numbers can get lost.
 
+**When your program counts, it has to count the names and not the lines.** With lines that come through our door (`arrives`), one system can have a
+line more for a moment: as long as a round goes on, a number that has not come in it yet still has its line from the round before.
+
 When only some of the lines about one thing have a time, and your program changes a number in a line without one, all numbers of that
 line can get lost: we cannot see which line it came from. `compute` has no such trouble.
 
@@ -155,11 +158,12 @@ there for days, and the speed was measured only on the Mac.
 
 Three ways to say who has to come:
 
-- **a fixed list** (`listed`)
-- **learned** (`learned`): whoever came is expected from then on. Whoever left for good goes on the list `gone`. When it is taken off
+- **a fixed list** (`listed`): everybody on it has to have all numbers
+- **learned** (`learned`): whoever came is expected from then on, with the numbers that it has had. What your own program makes of them
+  (`transform`) is expected of everybody. Whoever left for good goes on the list `gone`. When it is taken off
   that list, it is expected again as soon as it comes
 - **things that come and go** (`come_and_go`): only the biggest get rows, but everybody is added up for each hour, so no question about
-  them ends in a guess
+  them ends in a guess. `{"come_and_go": {}}` keeps a row for everybody. Nobody is missed, so it is right for events, sessions and jobs
 
 ### Another database
 

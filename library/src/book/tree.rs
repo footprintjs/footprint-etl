@@ -3,11 +3,12 @@
 //! is thrown away and read again.
 use super::sums::{Last, Said, join};
 use super::totals::Totals;
+use crate::ask::Expected;
 use crate::door::sqlite::{Db, Refused, Result, WRONG_CELL};
 use crate::names::plain;
 use crate::reasons::{Kind, Trouble};
-use crate::shape::{Shape, Things};
-use std::collections::HashMap;
+use crate::shape::{Shape, Things, Value};
+use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
 pub const PROGRAM: usize = 0;
@@ -55,6 +56,11 @@ pub struct Series {
     /// Is it on a list now?
     listed: bool,
 }
+impl Series {
+    fn has_had_a_number(&self) -> bool {
+        self.last.as_ref().is_some_and(|last| matches!(last.state, Said::Number(_)) || last.good > 0)
+    }
+}
 /// Its last word is that nobody asks for it, or it never had one.
 pub fn is_off(last: Option<&Last>) -> bool {
     matches!(last, Some(Last { state: Said::Gap(Trouble { kind: Kind::OffTheList, .. }), .. }) | None)
@@ -68,6 +74,8 @@ pub struct Place {
     pub things: HashMap<Arc<str>, usize>,
     /// The same in the order of their names.
     pub order: Vec<Arc<str>>,
+    /// For each value: has anybody ever had this number? Also somebody who is on no list any more.
+    anybody: Vec<bool>,
     /// How to add up, once its table is there.
     pub totals: Option<Totals>,
 }
@@ -95,7 +103,7 @@ impl Tree {
             let at = tree.take(db, &mut book, PROGRAM, Level::Source, source.name.as_str().into())?;
             let left_out = source.crowd().map(|_| tree.take(db, &mut book, at, Level::Count, LEFT_OUT.into())).transpose()?;
             let not_used = tree.take(db, &mut book, at, Level::Count, NOT_USED.into())?;
-            let mut place = Place { at, left_out, not_used, things: HashMap::new(), order: vec![], totals: None };
+            let mut place = Place { at, left_out, not_used, things: HashMap::new(), order: vec![], anybody: vec![false; source.values.len()], totals: None };
             place.order = match &source.things {
                 Things::Listed(names) => names.iter().map(|n| n.as_str().into()).collect(),
                 Things::Learned { gone } => {
@@ -121,6 +129,12 @@ impl Tree {
             tree.sources.push(place);
         }
         tree.see_who_is_gone(db, book)?;
+        for (place, source) in shape.sources.iter().enumerate() {
+            let at = tree.sources[place].at;
+            let had: BTreeSet<&str> = tree.all.iter().filter(|s| s.level == Level::Value && tree.all[s.above].above == at && s.has_had_a_number()).map(|s| &*s.name).collect();
+            let anybody = source.values.iter().map(|value| had.contains(value.name.as_str())).collect();
+            tree.sources[place].anybody = anybody;
+        }
         Ok(tree)
     }
 
@@ -176,6 +190,31 @@ impl Tree {
     fn back(&mut self, before: Option<usize>, above: usize, level: Level, name: Arc<str>) {
         let (id, last) = before.map_or((0, None), |n| (self.all[n].id, self.all[n].last.clone()));
         self.all.push(Series { id, above, level, name, last, listed: true });
+    }
+
+    /// A number of somebody who has to come. From now on somebody has had it.
+    pub fn has_a_number(&mut self, at: usize) {
+        let thing = self.all[at].above;
+        if self.all[at].level == Level::Value
+            && let Some(place) = self.sources.iter_mut().find(|place| place.at == self.all[thing].above)
+            && let Some(one) = place.anybody.get_mut(at - thing - 1)
+        {
+            *one = true;
+        }
+    }
+    /// Who has to come from this source, and with which numbers? Nobody has a place here where things come and go.
+    pub fn expected(&self, source: usize, names: &[Value]) -> Expected {
+        let (place, values) = (&self.sources[source], names.len());
+        let never = place.order.iter().enumerate().flat_map(|(n, name)| (0..values).map(move |value| (n, value, place.things[name] + 1 + value)));
+        let said = |at: usize| match &self.all[at].last {
+            last @ Some(Last { state: Said::Gap(trouble), .. }) if !is_off(last.as_ref()) => Some(trouble.kind),
+            _ => None,
+        };
+        let never = never.filter(|(.., at)| !self.all[*at].has_had_a_number()).map(|(n, value, at)| ((n, value), said(at))).collect();
+        let away = self.away.get(&place.at).into_iter().flatten().flat_map(|(name, thing)| self.away.get(thing).into_iter().flatten().map(move |(value, at)| (name, value, *at)));
+        let before = away.filter(|(.., at)| self.all[*at].has_had_a_number());
+        let before = before.filter_map(|(name, value, _)| Some((name.clone(), names.iter().position(|one| *one.name == **value)?))).collect();
+        Expected::learned(place.order.clone(), never, place.anybody.clone(), before)
     }
 
     /// Up to this moment, in how many seconds had this series a number, and everything above it, too?

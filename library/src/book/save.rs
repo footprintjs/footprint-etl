@@ -85,6 +85,7 @@ fn write(db: &Db, tree: &mut Tree, rows: Vec<Row>, cases: &[Case], reasons: &[Re
         let sums = [above.into(), now.good.into(), total.into(), over.into()];
         match row.what {
             What::Number(n) => {
+                tree.has_a_number(row.who);
                 db.run("INSERT INTO said (series, at, above, good, total, over, number) VALUES (?, ?, ?, ?, ?, ?, ?)", &[&start[..], &sums, &[n.into()]].concat())?;
                 if tree.all[row.who].level.can_change() {
                     pieces(db, id, row.at, n)?;

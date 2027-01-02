@@ -106,6 +106,7 @@ list! {
         NoLines = "no_lines", "there was no line of ours in it";
         NotThere = "not_there", "no line was about it";
         NoValue = "no_value", "a line was about it, but without this number";
+        NeverHad = "never_had", "a line was about it, and it has never had this number so far";
         NoNumber = "no_number", "what stood there was no number";
         NoTime = "no_time", "it carried no time that can be read";
         Different = "different", "two of its lines did not agree";
@@ -195,13 +196,13 @@ list! {
 impl Kind {
     /// There is no number, and still nobody has to do anything about it.
     pub const fn is_calm(self) -> bool {
-        matches!(self, Self::NothingYet | Self::Packed)
+        matches!(self, Self::NothingYet | Self::NeverHad | Self::Packed)
     }
     pub const fn place(self) -> Place {
         match self {
             Self::Limit | Self::StillHanging | Self::SaidNoAnswer | Self::SaidNoConnection | Self::SaidRefused | Self::SaidBusy | Self::SaidError
             | Self::ScriptFailed | Self::NothingYet | Self::NeverCame | Self::NoAnswerYet => Place::TheCall,
-            Self::TooLong | Self::NoText | Self::Packed | Self::NoLines | Self::NotThere | Self::NoValue | Self::NoNumber | Self::NoTime | Self::Different | Self::Old
+            Self::TooLong | Self::NoText | Self::Packed | Self::NoLines | Self::NotThere | Self::NoValue | Self::NeverHad | Self::NoNumber | Self::NoTime | Self::Different | Self::Old
             | Self::AheadOfUs => Place::TheAnswer,
             Self::Step | Self::NotStarted | Self::CutOff | Self::Silent | Self::Stopped | Self::Late | Self::DoorClosed
             | Self::DoorEnded | Self::NotSentOn | Self::NotNoted | Self::NotKept | Self::OffTheList | Self::Disk | Self::Lost

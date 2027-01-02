@@ -1,8 +1,9 @@
 //! A script comes again and again, each time with all it has: that is a round. It can be one pass or several. What belongs to one
 //! round stands only here, and everybody goes by it.
-use super::journal::Done;
+use super::journal::{Copy, Done};
 use super::took::Took;
 use std::collections::VecDeque;
+use std::ops::Range;
 
 /// How often a script comes, and when it is late, in thousandths of a second. Somebody who knows its timer says it in the settings.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -128,6 +129,20 @@ impl Rounds {
     }
 }
 
+/// Which copies belong to one round, and when it began and was done.
+pub type Its = (Range<usize>, (i64, i64));
+pub fn in_rounds(copies: &[Copy], rhythm: Rhythm, until: impl Fn(&Copy) -> i64) -> Vec<Its> {
+    let mut all: Vec<Its> = vec![];
+    for (n, copy) in copies.iter().enumerate() {
+        let one = (copy.came, until(copy));
+        match all.last_mut().filter(|(_, round)| rhythm.belongs(*round, one)) {
+            Some((its, round)) => (its.end, round.1) = (n + 1, round.1.max(one.1)),
+            None => all.push((n..n + 1, one)),
+        }
+    }
+    all
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -155,6 +170,17 @@ mod tests {
         assert_eq!((rounds.all[1].passes.len(), rounds.all[1].count, rounds.all[1].lines), (MOST_PASSES, 101, Some(100)));
     }
 
+    /// The first part is done long after the second one, and then the third one comes.
+    #[test]
+    fn a_round_of_copies_goes_on_until_its_last_part_is_done() {
+        let folder = crate::scratch::Scratch::new("rounds");
+        for came in [0, 10_000, 150_000, 300_000] {
+            std::fs::write(folder.path(&format!("{came}-1.ns.lines")), "").unwrap();
+        }
+        let all = crate::pass::copies(&folder.path("")).unwrap();
+        let until = |copy: &Copy| copy.came + if copy.came == 0 { 100_000 } else { 10 };
+        assert_eq!(in_rounds(&all, Rhythm::every(300_000), until), [(0..3, (0, 150_010)), (3..4, (300_000, 300_010))]);
+    }
     /// The first one waited so long that two others were done before it. Nothing was missing in between.
     #[test]
     fn who_waited_for_long_stands_where_he_came() {
