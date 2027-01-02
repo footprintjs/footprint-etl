@@ -183,6 +183,9 @@ mod tests {
         assert_eq!((&made["pass"], &made["show"], &made["tell"]), (&pass, &Value::Null, &json!({"program": {"command": ["/usr/bin/true"]}})));
         // With more than one the settings say which.
         assert_eq!(with(port, 2).unwrap()["pass"]["kind"], "influxdb");
+        // Our own words stay beside the one that it changes.
+        let limit = with(json!({"pass": {"limit_s": 7}}), 1).unwrap();
+        assert_eq!((&limit["pass"]["listen"], &limit["pass"]["limit_s"]), (&json!(LISTEN), &json!(7)));
         assert!(with(json!({"pass": 1}), 1).is_err());
         let _ = std::fs::remove_dir_all(&folder);
     }

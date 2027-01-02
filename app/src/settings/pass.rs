@@ -172,7 +172,7 @@ mod tests {
             ("database", json!("me:secret@db")), ("database", json!("https://me:secret@db.example:8086/influx")), ("database", json!("http://localhost:1/x")), ("database", json!("http://db:8086/api/v2/write")), ("database", json!("http://db:8086/write/")), ("limit_s", json!(0)), ("keep_s", json!(0)), ("most_mb", json!(0)),
             ("scripts", json!([{"name": "a/b", "every_s": 1}])), ("scripts", json!([{"name": "a", "every_s": 0}])), ("scripts", json!([{"name": "a", "every_s": 9_223_372_036_854_775_807_i64}])),
             ("scripts", json!([{"name": "a", "every_s": 1}, {"name": "a", "every_s": 1}])), ("curl", json!({"command": []})),
-            ("kind", json!("paper")), ("scripts", json!([{"name": "a", "every_s": 300, "late_after_s": 360}])), ("scripts", json!([{"name": "a", "every_s": 300, "late_after_s": i64::MAX}])), ("scripts", json!([{"name": "a", "every_s": 300, "late_after_s": i64::MIN / 1000 - 1}])),
+            ("kind", json!("paper")), ("scripts", json!([{"name": "a", "every_s": 300, "late_after_s": 360}])), ("scripts", json!([{"name": "a", "every_s": 300, "late_after_s": i64::MAX}])), ("scripts", json!([{"name": "a", "every_s": 300, "late_after_s": 3 * A_YEAR + 1}])), ("scripts", json!([{"name": "a", "every_s": 300, "late_after_s": i64::MIN / 1000 - 1}])),
         ] {
             let why = why(name, value);
             assert!(!why.is_empty() && !why.contains("secret"), "{name}: {why:?}");
