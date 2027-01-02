@@ -46,6 +46,7 @@ function drawWay() {
   const says = { door: doorSays(), base: baseSays() };
   for (const id of ['door', 'base']) { $(id).classList.toggle('bad', says[id].bad); $(`${id}-says`).textContent = says[id].text; }
   $('door-at').textContent = `${door.listen}${door.strangers ? `. ${count(door.strangers, 'sending', 'sendings')} without one of these names` : ''}`;
+  $('base-name').textContent = `Your ${door.title}`;
   $('base-at').textContent = door.database;
 }
 function drawCollector(before) {
@@ -69,7 +70,7 @@ function drawTroubles() {
   $('troubles').hidden = list.length === 0;
   $('all').textContent = all;
   $('all').classList.toggle('bad', n > 0);
-  document.title = `${n ? `(${n}) ` : ''}footprint-etl`;
+  document.title = `${n ? `(${n}) ` : ''}${now.app}`;
 }
 
 // ---------- the ways between the boxes, and what travels on them ----------
@@ -131,12 +132,12 @@ function steps(pass, name) {
   const good = pass.took === 'yes', answered = pass.code !== null && ['yes', 'not_allowed', 'not_understood', 'busy', 'error'].includes(pass.took);
   // It said how much it has, and that was more than the settings allow. So nobody looked into it, and the script heard that from us.
   const tooLarge = pass.took === 'not_sent' && pass.code === 413;
-  step('', `${name} came`, `${clock(pass.at)}, ${tooLarge ? 'too much at once' : pass.lines === null ? 'packed lines' : count(pass.lines, 'line', 'lines')}, ${count(pass.bytes, 'byte', 'bytes')}`);
+  step('', `${name} came`, `${clock(pass.at)}, ${tooLarge ? 'too much at once' : pass.is_unread ? 'lines that our adapter could not read' : pass.lines === null ? 'packed lines' : count(pass.lines, 'line', 'lines')}, ${count(pass.bytes, 'byte', 'bytes')}`);
   step(pass.took === 'not_sent' ? 'bad' : '', pass.took === 'not_sent' ? 'We could not send it on' : 'We sent it on', pass.took === 'not_sent' ? tooLarge ? 'it is larger than "most_mb" in our settings allows' : 'that is our own trouble, and not the database\'s' : 'exactly as it came. Your database comes first');
   step(good ? '' : 'bad', upper(pass.means), answered ? `its answer was ${pass.code}, after ${pass.ms} ms` : `after ${pass.ms} ms`);
   if (tooLarge) step('bad', 'The script heard that from us', 'our answer was 413');
   else step(answered ? '' : 'bad', answered ? 'The script got that same answer' : 'The script got no answer', answered ? 'word for word' : 'its connection ended, as it would without us');
-  step(pass.copy ? '' : 'not', pass.copy ? 'We kept a copy for our facts' : 'There is no copy for our facts', pass.copy ? 'the next look reads it' : tooLarge ? 'nothing of it came in' : pass.lines === null ? 'packed lines cannot be read' : 'this does not touch your database');
+  step(pass.copy ? '' : 'not', pass.copy ? 'We kept a copy for our facts' : 'There is no copy for our facts', pass.copy ? 'the next look reads it' : tooLarge ? 'nothing of it came in' : pass.is_unread ? 'something of our own broke at it' : pass.lines === null ? 'packed lines cannot be read' : 'this does not touch your database');
   return list;
 }
 async function drawSource(n) {

@@ -5,7 +5,7 @@
 use super::opening::Opening;
 use super::rounds::{Rhythm, Rounds};
 use super::took::Took;
-use super::unit::Unit;
+use crate::database::{PACKED, is_word};
 use crate::door::system;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -24,9 +24,12 @@ pub struct Begun {
     /// The script, by the name in its address. Nothing: a name that is not in the settings.
     pub from: Option<String>,
     pub at: i64,
-    /// Nothing: it was packed, so we cannot count them.
+    /// Nothing: it was packed, so we cannot count them, or `is_unread`.
     pub lines: Option<usize>,
     pub bytes: usize,
+    /// Our adapter for the database broke at it. So we do not know what it says, and that is our own doing.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub is_unread: bool,
 }
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub struct Done {
@@ -231,15 +234,19 @@ impl Journal {
         all.into_iter().flat_map(|(_, rounds)| rounds.all).flat_map(|round| round.passes).collect()
     }
 
-    /// Whoever reads it finds all of it or nothing. `body`: with the unit of its times. Nothing: it was packed, and only that is kept.
-    pub fn copy(&self, from: &str, id: &str, body: Option<(&[u8], Option<Unit>)>) -> std::io::Result<()> {
+    /// Whoever reads it finds all of it or nothing. `body`: with the word of the database for its times. Nothing: it was packed, and
+    /// only that is kept.
+    pub fn copy(&self, from: &str, id: &str, body: Option<(&[u8], &str)>) -> std::io::Result<()> {
+        let times = body.map_or(PACKED, |(_, times)| times);
+        if body.is_some() && !is_word(times) {
+            return Err(ErrorKind::InvalidInput.into());
+        }
         self.hold(&mut self.ours())?;
         let folder = copies_of(&self.folder, from);
         fs::create_dir_all(&folder)?;
         let half = folder.join("half").with_extension(id);
-        let unit = body.map_or(PACKED, |(_, unit)| unit.map_or(UNKNOWN, Unit::word));
         let written = private().create(true).truncate(true).write(true).open(&half).and_then(|mut file| file.write_all(body.map_or(b"", |(body, _)| body)));
-        let there = written.and_then(|()| fs::rename(&half, folder.join(format!("{id}.{unit}{COPY}"))));
+        let there = written.and_then(|()| fs::rename(&half, folder.join(format!("{id}.{times}{COPY}"))));
         if there.is_err() {
             // On a full disk the database may need this room.
             let _ = fs::remove_file(&half);
@@ -261,17 +268,14 @@ impl Journal {
     }
 }
 const COPY: &str = ".lines";
-/// Instead of a unit.
-const PACKED: &str = "packed";
-const UNKNOWN: &str = "unknown";
 /// What a script sent, in a file of ours.
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub struct Copy {
     pub came: i64,
     n: u64,
     pub path: PathBuf,
-    /// The unit of its times. Nothing: their length has to say it.
-    pub unit: Option<Unit>,
+    /// How its times are meant, in a word of the database that it was for.
+    pub times: String,
     /// Nobody can read it, so it is empty.
     pub is_packed: bool,
 }
@@ -282,9 +286,9 @@ impl Copy {
     }
     /// `1798621200000-7.ns.lines`
     fn at(path: PathBuf) -> Option<Self> {
-        let (id, unit) = path.file_name()?.to_str()?.strip_suffix(COPY)?.split_once('.')?;
+        let (id, times) = path.file_name()?.to_str()?.strip_suffix(COPY)?.split_once('.')?;
         let (came, n) = id.split_once('-')?;
-        Some(Self { came: came.parse().ok()?, n: n.parse().ok()?, unit: Unit::from_word(unit), is_packed: unit == PACKED, path })
+        Some(Self { came: came.parse().ok()?, n: n.parse().ok()?, times: times.into(), is_packed: times == PACKED, path })
     }
 }
 /// A copy from so far ahead comes from a clock that was wrong.
@@ -420,7 +424,7 @@ mod tests {
     use crate::scratch::Scratch;
 
     fn begun(at: i64) -> Begun {
-        Begun { id: format!("{at}-1"), from: Some("disks".into()), at, lines: Some(3), bytes: 30 }
+        Begun { id: format!("{at}-1"), from: Some("disks".into()), at, lines: Some(3), bytes: 30, is_unread: false }
     }
     fn done(at: i64) -> Done {
         Done { begun: begun(at), took: Took::Yes, code: Some(204), ms: 5, copy: true }
@@ -479,12 +483,12 @@ mod tests {
         let folder = Scratch::new("journal-later");
         let at = folder.path("p");
         fs::write(&at, "in the way").unwrap();
-        let journal = Journal::open(&at, 1000, &[("disks".into(), Rhythm(1))]).unwrap();
+        let journal = Journal::open(&at, 1000, &[("disks".into(), Rhythm::every(1))]).unwrap();
         journal.begin(5);
-        assert!(journal.note(&Entry::Begun(begun(6))).is_err() && journal.copy("disks", "6-1", Some((b"a b=1", None))).is_err());
+        assert!(journal.note(&Entry::Begun(begun(6))).is_err() && journal.copy("disks", "6-1", Some((b"a b=1", "ns"))).is_err());
         fs::remove_file(&at).unwrap();
         journal.note(&Entry::Done(done(7))).unwrap();
-        journal.copy("disks", "7-1", Some((b"a b=1", None))).unwrap();
+        journal.copy("disks", "7-1", Some((b"a b=1", "ns"))).unwrap();
         let text = fs::read_to_string(at.join(NOTES)).unwrap();
         assert!(text.starts_with("{\"start\":5}\n") && text.matches("start").count() == 1, "{text}");
         assert_eq!(Notes::of(&at).news(), [done(7)]);
@@ -539,7 +543,7 @@ mod tests {
     #[test]
     fn the_last_round_of_a_script_is_never_forgotten() {
         let folder = Scratch::new("journal-last");
-        let scripts = [("seldom".to_owned(), Rhythm(86_400_000)), ("disks".to_owned(), Rhythm(5_000))];
+        let scripts = [("seldom".to_owned(), Rhythm::every(86_400_000)), ("disks".to_owned(), Rhythm::every(5_000))];
         let journal = Journal::open(&folder.path(""), 1000, &scripts).unwrap();
         let of = |from: &str, at: i64| Done { begun: Begun { from: Some(from.into()), ..begun(at) }, ..done(at) };
         let note = |done: Done| journal.note(&Entry::Done(done)).unwrap();
@@ -563,9 +567,9 @@ mod tests {
     #[test]
     fn the_newest_copy_stays_however_old_it_is() {
         let folder = Scratch::new("copies-newest");
-        let journal = Journal::open(&folder.path(""), 1000, &[("disks".into(), Rhythm(1))]).unwrap();
+        let journal = Journal::open(&folder.path(""), 1000, &[("disks".into(), Rhythm::every(1))]).unwrap();
         for at in [0, 10] {
-            journal.copy("disks", &format!("{at}-1"), Some((b"a b=1", None))).unwrap();
+            journal.copy("disks", &format!("{at}-1"), Some((b"a b=1", "ns"))).unwrap();
         }
         journal.tidy(7_200_000, false);
         assert_eq!(copies(&copies_of(&folder.path(""), "disks")).unwrap().iter().map(|copy| copy.came).collect::<Vec<_>>(), [10]);
@@ -575,9 +579,9 @@ mod tests {
     #[test]
     fn a_seldom_script_keeps_its_last_round() {
         let folder = Scratch::new("copies-seldom");
-        let journal = Journal::open(&folder.path(""), 1000, &[("disks".into(), Rhythm(100_000))]).unwrap();
+        let journal = Journal::open(&folder.path(""), 1000, &[("disks".into(), Rhythm::every(100_000))]).unwrap();
         for at in [0, 10, 20, 100_000] {
-            journal.copy("disks", &format!("{at}-1"), Some((b"a b=1", None))).unwrap();
+            journal.copy("disks", &format!("{at}-1"), Some((b"a b=1", "ns"))).unwrap();
             journal.tidy(at, false);
         }
         assert_eq!(copies(&copies_of(&folder.path(""), "disks")).unwrap().len(), 4);
@@ -603,7 +607,7 @@ mod tests {
     #[test]
     fn a_round_of_very_many_sendings_stays_whole() {
         let folder = Scratch::new("copies-many");
-        let journal = Journal::open(&folder.path(""), 1000, &[("disks".into(), Rhythm(300_000))]).unwrap();
+        let journal = Journal::open(&folder.path(""), 1000, &[("disks".into(), Rhythm::every(300_000))]).unwrap();
         for n in 0..1500 {
             journal.copy("disks", &format!("{}-{n}", 1000 + n), None).unwrap();
         }
@@ -614,10 +618,10 @@ mod tests {
     #[test]
     fn copies_go_when_they_are_old_but_the_last_one_stays() {
         let folder = Scratch::new("copies");
-        let mut journal = Journal::open(&folder.path(""), 1000, &[("disks".into(), Rhythm(1))]).unwrap();
+        let mut journal = Journal::open(&folder.path(""), 1000, &[("disks".into(), Rhythm::every(1))]).unwrap();
         journal.most = 100;
         let copy = |at: i64, now| {
-            journal.copy("disks", &format!("{at}-{}", at % 3), Some((b"a b=1", Some(Unit::Seconds)))).unwrap();
+            journal.copy("disks", &format!("{at}-{}", at % 3), Some((b"a b=1", "s"))).unwrap();
             journal.tidy(now, false);
         };
         let times = || copies(&copies_of(&folder.path(""), "disks")).unwrap().into_iter().map(|copy| copy.came).collect::<Vec<_>>();
@@ -652,13 +656,13 @@ mod tests {
     #[test]
     fn whoever_tidies_disturbs_nobody_who_comes() {
         let folder = Scratch::new("copies-many");
-        let journal = Journal::open(&folder.path(""), 1000, &[("disks".into(), Rhythm(1))]).unwrap();
-        journal.copy("gone", "0-1", Some((b"a b=1", None))).unwrap();
+        let journal = Journal::open(&folder.path(""), 1000, &[("disks".into(), Rhythm::every(1))]).unwrap();
+        journal.copy("gone", "0-1", Some((b"a b=1", "ns"))).unwrap();
         std::thread::scope(|threads| {
             for k in 0..4 {
                 let journal = &journal;
                 threads.spawn(move || (0..100).for_each(|n| {
-                    journal.copy("disks", &format!("{}-{k}", n * 100), Some((b"a b=1", None))).expect("its copy was there");
+                    journal.copy("disks", &format!("{}-{k}", n * 100), Some((b"a b=1", "ns"))).expect("its copy was there");
                     journal.tidy(n * 100, true);
                 }));
             }
@@ -668,6 +672,17 @@ mod tests {
         assert_eq!((count("disks"), count("gone")), (1, 0));
     }
 
+    /// It is a part of the name of a file, and an adapter that says something else must not be able to leave our folder.
+    #[test]
+    fn a_word_for_the_times_is_only_a_word() {
+        let folder = Scratch::new("copies-word");
+        let journal = Journal::open(&folder.path(""), 1000, &[]).unwrap();
+        let keeps = |times: &str| journal.copy("disks", "5-1", Some((b"a b=1", times))).is_ok();
+        assert!(["", "packed", "a.b", "../x", "a b", "ü", &"s".repeat(33)].iter().all(|word| !keeps(word)));
+        assert!(!copies_of(&folder.path(""), "disks").exists());
+        assert!(keeps("minutes-2"));
+    }
+
     /// The disk may be full, and then the database may need this room.
     #[test]
     fn a_copy_that_fails_leaves_nothing_behind() {
@@ -675,8 +690,8 @@ mod tests {
         let journal = Journal::open(&folder.path(""), 1000, &[]).unwrap();
         let of = copies_of(&folder.path(""), "disks");
         // Something is in its place, and nothing can take it.
-        fs::create_dir_all(of.join("5-1.unknown.lines").join("x")).unwrap();
-        assert!(journal.copy("disks", "5-1", Some((b"a b=1", None))).is_err());
+        fs::create_dir_all(of.join("5-1.ns.lines").join("x")).unwrap();
+        assert!(journal.copy("disks", "5-1", Some((b"a b=1", "ns"))).is_err());
         assert_eq!(fs::read_dir(of).unwrap().count(), 1);
     }
 }

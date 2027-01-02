@@ -19,7 +19,6 @@ pub(crate) mod stage;
 #[cfg(test)]
 mod tests;
 mod took;
-mod unit;
 pub use chart::pass;
 pub use http::{Bad, Length, Reply, Request, header, is_from_a_page, is_this_computer, read};
 pub use journal::{Begun, Done, Entry, Copy, Journal, Notes, copies, copies_of};
@@ -29,16 +28,17 @@ pub use opening::{Is, Opened};
 pub use rounds::{Rhythm, Round, Rounds};
 pub use silence::AtTheDoor;
 pub use took::Took;
-pub use unit::Unit;
 
+use crate::database::Database;
 use crate::time::Time;
-use chart::{Counter, lines, options};
+use chart::{Counter, is_packed, options};
 use places::{Place, Places};
 use footprint_rs::{Flow, Run};
 use std::borrow::Cow;
 use std::cell::Cell;
 use std::io::{BufReader, ErrorKind, Read};
 use std::net::{IpAddr, Shutdown, SocketAddr, TcpListener, TcpStream};
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
@@ -46,10 +46,14 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 pub struct Door {
+    /// Who answers when we cannot pass something on.
+    pub name: &'static str,
     /// The names of the scripts. A name that is not here is passed on like any other, but nobody makes facts of it.
     pub scripts: Vec<String>,
     /// One request may not be longer.
     pub most_bytes: usize,
+    /// What kind of database it is. It only says what is a saving and how many lines are in it: whatever it says, all goes on as it came.
+    pub database: Arc<dyn Database>,
     pub journal: Arc<Journal>,
     pub onward: Arc<Onward>,
     pub time: Arc<dyn Time>,
@@ -117,34 +121,36 @@ impl Door {
         let mut reader = BufReader::new(&says);
         let (mut request, length) = match http::head(&mut reader) {
             Ok(head) => head,
-            Err(bad) => return refuse(&script, bad.code(), NOT_PASSED_ON),
+            Err(bad) => return refuse(&script, bad.code(), &self.not_passed_on()),
         };
         says.end.set(None);
         if is_from_a_page(&request.headers) {
-            return refuse(&script, Some(403), "footprint-etl is only for programs on this computer. Call it 127.0.0.1 or localhost\n");
+            return refuse(&script, Some(403), &format!("{} is only for programs on this computer. Call it 127.0.0.1 or localhost\n", self.name));
         }
         let (from, target) = whose(&request.target);
         let from = from.filter(|name| self.scripts.iter().any(|known| known == name)).map(Into::into);
         let target = target.into_owned();
-        let path = target.split('?').next().unwrap_or_default();
-        // The ways of InfluxDB 1, 2 and 3.
-        let saves = request.method == "POST" && ["/write", "/api/v2/write", "/api/v3/write_lp"].iter().any(|way| path.ends_with(way));
-        let begun = |lines, bytes| {
+        let saves = quietly(|| self.database.saves(&request.method, &target));
+        // When it breaks at this, nobody knows whether the script wants to save something. We say that it came, and that we did not read it.
+        let times = saves.unwrap_or(Some(""));
+        let begun = |lines, bytes, is_unread| {
             static NEXT: AtomicU64 = AtomicU64::new(0);
             let at = self.time.clocks().wall;
-            saves.then(|| Begun { id: format!("{at}-{}", NEXT.fetch_add(1, Ordering::Relaxed)), from, at, lines, bytes })
+            times.map(|_| Begun { id: format!("{at}-{}", NEXT.fetch_add(1, Ordering::Relaxed)), from, at, lines, bytes, is_unread })
         };
         request.body = match http::body(&mut reader, &request, length, self.most_bytes, &script) {
             Ok(body) => body,
             Err(bad) => {
                 // Here it is we who are in the way, so it has to be seen.
-                if let (Bad::TooLong, Some(begun)) = (bad, begun(None, if let Length::Is(bytes) = length { bytes } else { self.most_bytes })) {
+                if let (Bad::TooLong, Some(begun)) = (bad, begun(None, if let Length::Is(bytes) = length { bytes } else { self.most_bytes }, false)) {
                     let _ = self.journal.note(&Entry::Done(Done { begun, took: Took::NotSent, code: bad.code().map(Into::into), ms: 0, copy: false }));
                 }
-                return refuse(&script, bad.code(), NOT_PASSED_ON);
+                return refuse(&script, bad.code(), &self.not_passed_on());
             }
         };
-        let begun = begun(lines(&request), request.body.len());
+        let can_be_read = saves.flatten().is_some() && !is_packed(&request);
+        let lines = can_be_read.then(|| quietly(|| self.database.count(&request.body))).flatten();
+        let begun = begun(lines, request.body.len(), saves.is_none() || can_be_read && lines.is_none()).zip(times);
         let counter = Arc::new(Counter::new((self.journal.clone(), self.onward.clone(), self.time.clone()), request, target, begun, script, place));
         let run = chart.run_with(options(counter));
         if let (Ok(run), Some(record)) = (run, &self.record)
@@ -153,6 +159,15 @@ impl Door {
             record(&run);
         }
     }
+}
+impl Door {
+    fn not_passed_on(&self) -> String {
+        format!("{} did not pass this on\n", self.name)
+    }
+}
+/// An adapter that breaks costs us a fact. What the script wants to save still goes on.
+fn quietly<T>(ask: impl FnOnce() -> T) -> Option<T> {
+    catch_unwind(AssertUnwindSafe(ask)).ok()
 }
 /// Our folder is kept in order beside all of this, so that nobody at the door has to wait for a slow disk. It ends with this.
 struct Tidies {
@@ -187,7 +202,6 @@ impl Drop for Tidies {
         }
     }
 }
-const NOT_PASSED_ON: &str = "footprint-etl did not pass this on\n";
 
 /// What a script says, for as long as we have patience. `end`: by then the head has to be there, however slowly it comes.
 struct Says<'a> {

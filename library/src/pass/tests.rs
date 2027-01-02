@@ -104,7 +104,7 @@ fn what_came_through_is_noted_with_what_came_of_it() {
     let copies = copies(&copies_of(&open.folder.path("p"), "disks")).unwrap();
     let texts: Vec<_> = copies.iter().filter(|copy| !copy.is_packed).map(|copy| std::fs::read_to_string(&copy.path).unwrap()).collect();
     assert_eq!(texts, ["a b=1\n# a remark\n\n  c d=2", "r b=1", "s b=1"]);
-    assert_eq!((copies[0].came, copies[0].unit), (all[0].begun.at, Some(Unit::Billionths)));
+    assert_eq!((copies[0].came, copies[0].times.as_str()), (all[0].begun.at, "ns"));
     assert_eq!(copies.iter().filter(|copy| copy.is_packed).count(), 1);
     // The login of the database is nowhere.
     let notes = std::fs::read_to_string(open.folder.path("p/passes.jsonl")).unwrap();
@@ -206,8 +206,47 @@ fn each_way_to_save_is_noted_and_each_unit_is_understood() {
     }
     say(open.at, &save("/from/disks/api/v3/query_sql", "select 1"));
     assert!(done(&open, 3).iter().all(|done| done.copy));
-    let units: Vec<_> = copies(&copies_of(&open.folder.path("p"), "disks")).unwrap().iter().map(|copy| copy.unit).collect();
-    assert_eq!(units, [Some(super::Unit::Billionths), Some(super::Unit::Billionths), Some(super::Unit::Seconds)]);
+    let times: Vec<_> = copies(&copies_of(&open.folder.path("p"), "disks")).unwrap().iter().map(|copy| copy.times.clone()).collect();
+    assert_eq!(times, ["ns", "ns", "s"]);
+}
+
+/// It breaks at the first thing that it is asked, or only at the second.
+#[derive(Debug)]
+struct Breaks(bool);
+impl Database for Breaks {
+    fn word(&self) -> &'static str {
+        "breaks"
+    }
+    fn title(&self) -> &'static str {
+        "Breaks"
+    }
+    fn saves(&self, _: &str, _: &str) -> Option<&'static str> {
+        assert!(!self.0, "it breaks at once");
+        Some("now")
+    }
+    fn count(&self, _: &[u8]) -> usize {
+        panic!("it breaks later")
+    }
+    fn read<'a>(&self, _: &'a [u8], _: Option<&str>, _: &mut dyn FnMut(Option<crate::database::Row<'a>>)) -> Result<(), crate::ask::Failure> {
+        Ok(())
+    }
+    fn check(&self, _: &str) -> Result<(), String> {
+        Ok(())
+    }
+}
+#[test]
+fn an_adapter_that_breaks_holds_up_nothing() {
+    let base = Base::new(|_| OK.to_vec());
+    for at_once in [true, false] {
+        let open = Open::to(&format!("http://{}", base.at), |door| door.database = Arc::new(Breaks(at_once)));
+        assert!(say(open.at, &save(WRITE, "load,node=n1 cpu=1")).starts_with(b"HTTP/1.1 204 "));
+        // We say that it came and that we could not read it. Without that our facts would say that it was packed, or that it never came.
+        let noted = done(&open, 1).remove(0);
+        assert_eq!((noted.begun.from.as_deref(), noted.begun.lines, noted.begun.is_unread, noted.took, noted.copy), (Some("disks"), None, true, Took::Yes, false));
+        let copies = copies(&copies_of(&open.folder.path("p"), "disks"));
+        assert!(copies.is_err() || copies.unwrap().is_empty());
+    }
+    assert!(base.came().len() == 2 && base.came().iter().all(|request| request.body == b"load,node=n1 cpu=1"));
 }
 
 /// Our copy may cost nobody any time. So the database is asked first, and only when it lets us wait the copy comes before its answer.

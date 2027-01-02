@@ -183,6 +183,55 @@ fn from_the_first_command_to_our_own_facts() {
     }
 }
 
+/// Another name, another database that is different in everything, and a script that the app knows already. Only the small program in
+/// `examples/own_app` is its own.
+#[test]
+fn an_app_of_its_own_has_another_database() {
+    let (base, came) = database();
+    let (folder, door, screen) = (Folder::new(), free(), free());
+    let own = std::path::Path::new(env!("CARGO_BIN_EXE_footprint-etl")).with_file_name("examples").join("own_app");
+    assert!(own.exists(), "it is built with all checks: cargo test --workspace");
+    let program = |words: &[&str]| {
+        let mut program = Command::new(&own);
+        program.current_dir(&folder.0).args(words);
+        program
+    };
+    let says = |words: &[&str]| {
+        let done = program(words).output().unwrap();
+        [done.stdout, done.stderr].map(|text| String::from_utf8(text).unwrap()).concat()
+    };
+    let help = says(&[]);
+    assert!(help.contains("own-app setup") && help.contains("without =SECONDS: disks") && help.contains("Shelf") && !help.contains("footprint-etl") && !help.contains("InfluxDB"), "{help}");
+    assert!(says(&["setup", "etl", &format!("http://{base}/shelf")]).contains("ends before \"/shelf\""));
+    let said = says(&["setup", "etl", &format!("http://{base}")]);
+    assert!(said.contains("disks: http://127.0.0.1:8087/from/disks\n    SHELF in disks.env\n") && said.contains("own-app up etl/settings.json"), "{said}");
+    folder.settings(|s| {
+        assert_eq!((&s["pace_s"], &s["pass"]["scripts"]), (&json!(1), &json!([{"name": "disks", "every_s": 300, "late_after_s": 500}])));
+        (s["pass"]["listen"], s["show"]) = (json!(door.to_string()), json!(screen.to_string()));
+    });
+    let up = || Running(program(&["up", "etl/settings.json"]).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap());
+    let shelf = |body: &str| say(door, &format!("PUT /from/disks/shelf HTTP/1.1\r\nHost: {door}\r\nContent-Length: {}\r\n\r\n{body}", body.len()));
+    let lines = r#"[{"is": "disk", "who": {"name": "one"}, "has": {"free": 1.5, "kind": "ssd"}}, {"is": "disk", "who": {"name": "two"}, "has": {"free": 2}}]"#;
+    let first = up();
+    until("the door is open", || TcpStream::connect(door).is_ok());
+    assert!(shelf(lines).unwrap().starts_with("HTTP/1.1 204 "));
+    assert_eq!(*came.lock().unwrap(), [lines]);
+    until("there is a copy", || says(&["learn", "etl/settings.json"]).contains("\"disk\" has 2 things, named by name, with free"));
+    drop(first);
+    until("the door is closed", || TcpStream::connect(door).is_err() && TcpStream::connect(screen).is_err());
+    let _up = up();
+    until("the door is open again", || TcpStream::connect(door).is_ok());
+    shelf(lines).unwrap();
+    until("our facts have the number", || {
+        let source = data(screen, "/source?0");
+        source["last"]["things"][0]["name"] == "one" && source["last"]["things"][0]["values"][0]["value"] == 1.5
+    });
+    // Both times were so close together that they are one round.
+    let now = data(screen, "/now");
+    assert_eq!((&now["app"], &now["door"]["title"], &now["scripts"][0]["rounds"][0]["lines"]), (&json!("own-app"), &json!("Shelf"), &json!(4)));
+    assert!(get(screen, "/").unwrap().contains("<title>own-app</title>"));
+}
+
 /// Without the door the scripts cannot save anything. So it comes back by itself, and nothing else can take it along.
 #[test]
 fn whatever_dies_comes_back_and_the_door_does_not_need_the_others() {
@@ -304,7 +353,7 @@ fn setting_up_changes_nothing_that_is_there_and_shows_no_login() {
     std::fs::write(&path, &before).unwrap();
     let (well, text) = folder.says(&["service", "etl/settings.json"]);
     assert!(well && text.contains("etl/settings.json"));
-    assert!(folder.says(&["learn", "etl/settings.json"]).1.contains("nothing has come so far"));
+    assert!(folder.says(&["learn", "etl/settings.json"]).1.contains("there is no copy of its lines so far"));
 }
 
 #[test]
@@ -359,7 +408,7 @@ fn learning_never_leaves_something_that_does_not_work() {
     let _pass = Running(folder.program(&["pass", "etl/settings.json"]).stdout(Stdio::null()).spawn().unwrap());
     until("the door is open", || TcpStream::connect(door).is_ok());
     let learn = || folder.says(&["learn", "etl/settings.json"]);
-    assert!(learn().1.contains("disks: nothing has come so far"));
+    assert!(learn().1.contains("disks: there is no copy of its lines so far"));
     say(door, "POST /from/disks/api/v2/write HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Encoding: gzip\r\nContent-Length: 3\r\n\r\nxyz").unwrap();
     until("it says why it learns nothing", || learn().1.contains("its lines are packed"));
     let many: Vec<String> = (0..2001).map(|n| format!("job,id=n{n} cpu=1,wait=2")).collect();

@@ -3,9 +3,11 @@
 //!
 //! The file can hold a password. So no message about a mistake repeats any of its text.
 #[path = "settings/pass.rs"]
-mod pass;
-use footprint_etl::adapters::{Arrived, Delivered, Format, Notices, Program, RowsFile, Says, Script, TellProgram, TransformProgram};
+pub(crate) mod pass;
+use crate::Kit;
+use footprint_etl::adapters::{Arrived, Delivered, Notices, Program, RowsFile, Script, TellProgram, TransformProgram};
 use footprint_etl::ask::{Age, Failure, InTime, Source};
+use footprint_etl::database::{Database, Format, Says};
 use footprint_etl::look::{Asking, Ports, Rows, Settings};
 use footprint_etl::reasons::Kind;
 use footprint_etl::shape::{self, Keep, Shape, Things};
@@ -224,7 +226,7 @@ pub struct Wanted {
     pub pass: Option<Passing>,
     pub show: bool,
 }
-pub fn wanted(path: &Path) -> Result<Wanted, String> {
+pub fn wanted(kit: &Kit, path: &Path) -> Result<Wanted, String> {
     /// Nothing else of the file is looked at.
     #[derive(Deserialize)]
     struct Parts {
@@ -232,7 +234,7 @@ pub fn wanted(path: &Path) -> Result<Wanted, String> {
         show: Option<serde::de::IgnoredAny>,
     }
     let Parts { pass, show } = understand(&text_of(path)?, path)?;
-    Ok(Wanted { pass: pass.map(|pass| pass.ready(&folder_of(path)?)).transpose()?, show: show.is_some() })
+    Ok(Wanted { pass: pass.map(|pass| pass.ready(kit, &folder_of(path)?)).transpose()?, show: show.is_some() })
 }
 fn text_of(path: &Path) -> Result<Vec<u8>, String> {
     std::fs::read(path).map_err(|e| format!("the settings {} cannot be read: {}", path.display(), e.kind()))
@@ -248,15 +250,15 @@ pub struct Arriving {
     pub line: String,
     pub fields: Vec<String>,
 }
-pub fn read(path: &Path) -> Result<App, String> {
-    read_with(path, None)
+pub fn read(kit: &Kit, path: &Path) -> Result<App, String> {
+    read_with(kit, path, None)
 }
 /// `instead`: another file in the place of `more_sources`, to see whether it would work.
-pub fn read_with(path: &Path, instead: Option<&Path>) -> Result<App, String> {
+pub fn read_with(kit: &Kit, path: &Path, instead: Option<&Path>) -> Result<App, String> {
     let file: File = understand(&text_of(path)?, path)?;
     let folder = folder_of(path)?;
     let (mut shapes, mut asking, mut sources, mut transforms) = (vec![], vec![], Vec::<Arc<dyn Source>>::new(), vec![]);
-    let pass = file.pass.map(|pass| pass.ready(&folder)).transpose()?;
+    let pass = file.pass.map(|pass| pass.ready(kit, &folder)).transpose()?;
     let more_sources = file.more_sources.map(|path| folder.join(path));
     let mut all = file.sources;
     if let Some(path) = instead.or(more_sources.as_deref()).filter(|path| path.exists()) {
@@ -269,7 +271,7 @@ pub fn read_with(path: &Path, instead: Option<&Path>) -> Result<App, String> {
         let values = source.values.iter().map(|v| v.field.as_ref().unwrap_or(&v.name));
         let fields: Vec<String> = values.chain(source.reads.iter().map(|r| r.field.as_ref().unwrap_or(&r.name))).cloned().collect();
         arriving.extend(source.arrives.iter().map(|script| Arriving { source: name.clone(), script: script.clone(), line: source.line.clone(), fields: fields.clone() }));
-        let (shape, how, source, changes) = one_source(source, file.pace_s, &folder, pass.as_ref()).map_err(|e| format!("in the source {name:?}: {e}"))?;
+        let (shape, how, source, changes) = one_source(source, file.pace_s, &folder, pass.as_ref(), kit.database(None)?).map_err(|e| format!("in the source {name:?}: {e}"))?;
         shapes.push(shape);
         asking.push(how);
         sources.push(source);
@@ -373,7 +375,8 @@ fn transforms(columns: Vec<Column>, steps: Vec<OneTransform>, folder: &Path) -> 
     Ok(Transforms { steps: steps.collect::<Result<_, String>>()?, columns })
 }
 
-fn one_source(source: OneSource, pace_s: i64, folder: &Path, pass: Option<&Passing>) -> Result<(shape::Source, Asking, Arc<dyn Source>, Transforms), String> {
+/// `prints`: in this language a program prints its lines.
+fn one_source(source: OneSource, pace_s: i64, folder: &Path, pass: Option<&Passing>, prints: &Arc<dyn Database>) -> Result<(shape::Source, Asking, Arc<dyn Source>, Transforms), String> {
     if source.thing_from.is_empty() || source.values.is_empty() {
         return Err("it needs a label with the name of the thing, and at least one value".into());
     }
@@ -430,6 +433,7 @@ fn one_source(source: OneSource, pace_s: i64, folder: &Path, pass: Option<&Passi
         (column, field)
     }).unzip();
     let format = Format {
+        database: pass.filter(|_| door.is_some()).map_or(prints, |pass| &pass.kind).clone(),
         line: source.line,
         thing_from: source.thing_from,
         fields,
@@ -491,7 +495,7 @@ mod tests {
         change(&mut settings);
         let path = std::env::temp_dir().join(format!("footprint-etl-settings-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
         std::fs::write(&path, settings.to_string()).unwrap();
-        let app = read(&path);
+        let app = read(&Kit::default(), &path);
         std::fs::remove_file(&path).unwrap();
         app
     }
@@ -502,12 +506,25 @@ mod tests {
         let path = std::env::temp_dir().join(format!("footprint-etl-settings-{}-door", std::process::id()));
         for pass in [json!("geheim"), json!({"geheim": 1}), json!({"listen": "127.0.0.1:1", "database": "http://db", "scripts": [], "keep_s": "geheim"})] {
             std::fs::write(&path, json!({"pass": pass}).to_string()).unwrap();
-            let why = [wanted(&path).err().unwrap(), read(&path).err().unwrap()];
+            let why = [wanted(&Kit::default(), &path).err().unwrap(), read(&Kit::default(), &path).err().unwrap()];
             assert!(why.iter().all(|why| !why.contains("geheim")), "{why:?}");
         }
         std::fs::write(&path, json!({"pass": null, "show": "127.0.0.1:1", "other": 1}).to_string()).unwrap();
-        assert!(wanted(&path).is_ok_and(|wanted| wanted.pass.is_none() && wanted.show));
+        assert!(wanted(&Kit::default(), &path).is_ok_and(|wanted| wanted.pass.is_none() && wanted.show));
         std::fs::remove_file(&path).unwrap();
+    }
+
+    /// When a script is late says also how old its numbers can be. Two rules for that would not agree.
+    #[test]
+    fn a_number_is_too_old_when_its_script_is_late() {
+        for (late, oldest) in [(Value::Null, 660_000), (json!(500), 500_000)] {
+            let Ok(app) = with(|settings| {
+                settings["pass"] = json!({"listen": "127.0.0.1:1", "database": "http://db.example:8086", "scripts": [{"name": "disks", "every_s": 300, "late_after_s": late}]});
+                settings["sources"][0]["arrives"] = json!("disks");
+                ["program", "limit_ms"].map(|name| settings["sources"][0].as_object_mut().unwrap().remove(name));
+            }) else { panic!("refused") };
+            assert_eq!(app.settings.asking.iter().map(|how| how.age.oldest).collect::<Vec<_>>(), [oldest; 2], "of the source, and of how it goes with the database");
+        }
     }
 
     /// Without the upper end, a look every eight hours would wait more than an hour for a mail program that hangs.

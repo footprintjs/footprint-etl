@@ -74,9 +74,11 @@ impl Open {
         let listener = listen("127.0.0.1:0").unwrap();
         let at = listener.local_addr().unwrap();
         let mut door = Door {
+            name: "our-door",
             scripts: vec!["disks".into()],
             most_bytes: 10_000_000,
-            journal: Arc::new(Journal::open(&folder.path("p"), 3_600_000, &[("disks".into(), Rhythm(300_000))]).unwrap()),
+            database: Arc::new(crate::adapters::Influx),
+            journal: Arc::new(Journal::open(&folder.path("p"), 3_600_000, &[("disks".into(), Rhythm::every(300_000))]).unwrap()),
             onward: Arc::new(Onward::new(base, curl(), Duration::from_secs(5), None).unwrap()),
             time: Arc::new(RealTime::default()),
             record: None,

@@ -65,7 +65,9 @@ fn about(script: &str, round: &Round) -> Line {
     let count = |n: usize| Field::Number(n as i64);
     // When it took at least a part, the numbers say how much.
     let why = round.trouble.filter(|_| round.not_taken == round.count).and_then(|took| took.kind());
-    line(script, Stamp::At(round.until), why, vec![round.lines.map_or(Field::Packed, count), count(round.not_taken), Field::Number(round.slowest)])
+    // How many lines there were is all that we do not know of these. And nobody has packed them.
+    let uncounted = if round.is_unread { Field::NotRead } else { Field::Packed };
+    line(script, Stamp::At(round.until), why, vec![round.lines.map_or(uncounted, count), count(round.not_taken), Field::Number(round.slowest)])
 }
 fn line(script: &str, time: Stamp, why: Option<Kind>, values: Vec<Field>) -> Line {
     Line { thing: script.into(), series: None, time, why, values }
@@ -84,20 +86,23 @@ mod tests {
         clock: Arc<StandsStill>,
         source: Delivered,
     }
-    const RHYTHM: Rhythm = Rhythm(300_000);
+    const RHYTHM: Rhythm = Rhythm::every(300_000);
     type Says = (Option<Kind>, Vec<Field>, Stamp);
     impl Stage {
         fn new() -> Self {
-            let (folder, clock) = (Scratch::new("delivered"), StandsStill::at(0));
-            let journal = Journal::open(&folder.path(""), 1000, &[("disks".into(), RHYTHM)]).unwrap();
-            journal.begin(0);
-            Self { source: Delivered::new(Self::door(&folder, &clock)), journal: Some(journal), clock, folder }
+            Self::with(RHYTHM)
         }
-        fn door(folder: &Scratch, clock: &Arc<StandsStill>) -> AtTheDoor {
-            AtTheDoor { folder: folder.path(""), script: "disks".into(), rhythm: RHYTHM, time: clock.clone() }
+        fn with(rhythm: Rhythm) -> Self {
+            let (folder, clock) = (Scratch::new("delivered"), StandsStill::at(0));
+            let journal = Journal::open(&folder.path(""), 1000, &[("disks".into(), rhythm)]).unwrap();
+            journal.begin(0);
+            Self { source: Delivered::new(Self::door(&folder, &clock, rhythm)), journal: Some(journal), clock, folder }
+        }
+        fn door(folder: &Scratch, clock: &Arc<StandsStill>, rhythm: Rhythm) -> AtTheDoor {
+            AtTheDoor { folder: folder.path(""), script: "disks".into(), rhythm, time: clock.clone() }
         }
         fn begins(&self, from: &str, at: i64, lines: Option<usize>) -> Begun {
-            let begun = Begun { id: format!("{at}-0"), from: Some(from.into()), at, lines, bytes: 1 };
+            let begun = Begun { id: format!("{at}-0"), from: Some(from.into()), at, lines, bytes: 1, is_unread: false };
             self.journal.as_ref().unwrap().note(&Entry::Begun(begun.clone())).unwrap();
             begun
         }
@@ -114,7 +119,7 @@ mod tests {
             let of = |source: &Delivered| source.ask(Duration::ZERO).map(|answer| answer.lines.into_iter().map(|l| (l.why, l.values, l.time)).collect::<Vec<_>>());
             let now = of(&self.source);
             assert_eq!(of(&self.source), now, "nothing new changes nothing");
-            assert_eq!(of(&Delivered::new(Self::door(&self.folder, &self.clock))), now, "a new start says the same");
+            assert_eq!(of(&Delivered::new(Self::door(&self.folder, &self.clock, self.source.of.rhythm))), now, "a new start says the same");
             now.map(|mut all| all.remove(0))
         }
     }
@@ -144,6 +149,41 @@ mod tests {
         // What was packed cannot be counted, and that is no trouble of the database.
         stage.note("disks", 1_900_000, None, Took::Yes);
         assert_eq!(stage.says(1_961_000), Ok((None, vec![Field::Packed, Field::Number(0), Field::Number(0)], Stamp::At(1_900_000))));
+    }
+
+    /// Finding: with a time that was only a little longer than one round, a healthy script had a gap in each of them.
+    #[test]
+    fn whoever_is_punctual_has_no_gap_however_soon_he_would_be_late() {
+        for every in [10_000, 300_000] {
+            let soonest = (every..).step_by(1000).find_map(|late| Rhythm::every(every).late_after(late)).unwrap();
+            let stage = Stage::with(soonest);
+            for round in 1..5 {
+                stage.note("disks", round * every, Some(5), Took::Yes);
+                for now in (round * every..(round + 1) * every).step_by(1000) {
+                    let says = stage.says(now);
+                    assert!(says.is_ok() || round == 1, "{every}, at {now}: {says:?}");
+                }
+            }
+            // And then it is really late.
+            assert!(stage.source.of.is_late(4 * every) == (5 * every - 1000 - 4 * every > soonest.oldest()));
+            stage.clock.set(4 * every + soonest.oldest() + 1);
+            assert!(stage.source.of.is_late(4 * every));
+        }
+    }
+
+    /// The database got everything. Only our own adapter broke, and nobody else is blamed for that.
+    #[test]
+    fn what_our_adapter_could_not_read_was_not_packed() {
+        let stage = Stage::new();
+        let note = |at, took| {
+            let begun = Begun { id: format!("{at}-0"), from: Some("disks".into()), at, lines: None, bytes: 1, is_unread: true };
+            stage.journal.as_ref().unwrap().note(&Entry::Done(Done { begun, took, code: None, ms: 0, copy: false })).unwrap();
+        };
+        note(1000, Took::Yes);
+        assert_eq!(stage.says(62_000), Ok((None, vec![Field::NotRead, Field::Number(0), Field::Number(0)], Stamp::At(1000))));
+        // What the database refused is said all the same.
+        note(301_000, Took::NoConnection);
+        assert_eq!(stage.says(362_000).unwrap().0, Some(Kind::SaidNoConnection));
     }
 
     #[test]

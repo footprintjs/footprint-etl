@@ -99,7 +99,7 @@ function baseSays() {
   const newest = now.scripts.map(last).filter(Boolean).sort((a, b) => b.until - a.until)[0];
   if (!newest) return { bad: false, text: 'nothing has gone to it so far' };
   if (newest.not_taken > 0) return { bad: false, text: 'nobody knows right now' };
-  return { bad: false, text: `took the last ${newest.lines === null ? 'packed lines' : count(newest.lines, 'line', 'lines')} in ${newest.slowest_ms} ms` };
+  return { bad: false, text: `took the last ${newest.lines === null ? 'lines' : count(newest.lines, 'line', 'lines')} in ${newest.slowest_ms} ms` };
 }
 function collectorSays() {
   const c = now.collector;
@@ -124,7 +124,7 @@ function troubles() {
   const explained = now.sources.flatMap((source) => source.troubles.map((t) => ({ source, n: t.n, cause: causeOf(source, t) }))).filter((t) => t.cause);
   const missingFrom = (scripts) => sum(explained.filter((t) => t.source.script && scripts.includes(t.cause)));
   const because = (n) => n ? `. ${count(n, 'thing is', 'things are')} missing in our facts because of it` : '';
-  if (hanging()) add('Your InfluxDB', `${hanging()}. The scripts wait for it, as they would without us${because(missingFrom(now.scripts.filter(hangs)))}`);
+  if (hanging()) add(`Your ${now.door.title}`, `${hanging()}. The scripts wait for it, as they would without us${because(missingFrom(now.scripts.filter(hangs)))}`);
   for (const script of now.scripts.filter(isBad)) {
     // When nothing can be written down, nobody knows whether it came.
     if (isSilent(script) && now.sources.some((s) => s.database_for === script.name && atTheDoor(s))) continue;

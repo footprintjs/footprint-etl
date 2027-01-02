@@ -231,6 +231,7 @@ pub(crate) fn value(lines: &[Dated], n: usize) -> Result<i64, Kind> {
             Field::Number(number) => Ok(number),
             Field::NotMade => Err(Kind::TransformGaveNone),
             Field::Packed => Err(Kind::Packed),
+            Field::NotRead => Err(Kind::NotNoted),
             Field::NoNumber | Field::NotThere => Err(Kind::NoNumber),
         },
         _ => Err(Kind::Different),
@@ -431,6 +432,13 @@ mod tests {
         let said = Line { why: Some(Kind::SaidRefused), ..line("n", 0, NotThere, NotThere) };
         assert_eq!(shown(&listed(&["n"], vec![said])), ["0", "n: said_refused []"]);
         assert_eq!(shown(&listed(&["n"], vec![])), ["no_lines"]);
+    }
+
+    /// One number of a line can be missing for another reason than the others.
+    #[test]
+    fn a_number_says_itself_why_nobody_knows_it() {
+        let reading = shown(&listed(&["n"], vec![line("n", 0, Field::Packed, Field::NotRead)]));
+        assert_eq!(reading, ["1", "n: 1 [packed, not_noted]"]);
     }
 
     #[test]

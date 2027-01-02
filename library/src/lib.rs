@@ -5,6 +5,7 @@ pub mod book;
 pub mod card;
 mod checksum;
 pub mod connect;
+pub mod database;
 pub mod door;
 mod explained;
 pub mod facts;

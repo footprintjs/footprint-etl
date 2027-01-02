@@ -3,9 +3,9 @@
 //! A script that fails, takes too long or prints without an end gives no answer for anyone. What it
 //! printed before that is not used, because nobody knows whether it was all. When it ends well, that is its word that
 //! it was all.
-use super::influx::Format;
 use super::program::{Cut, Program};
 use crate::ask::{Answer, Failure, Source};
+use crate::database::Format;
 use std::collections::BTreeMap;
 use std::process::Stdio;
 use std::time::{Duration, Instant};
@@ -30,7 +30,7 @@ impl Source for Script {
         let status = running.end(end).ok_or(Failure::Limit)?;
         drop(running);
         if status.well() {
-            let mut answer = self.format.read(&said.text)?;
+            let mut answer = self.format.read(&said.text, None)?;
             // Somebody was named in it, and nobody knows who. So it is counted like any other line that cannot be used.
             answer.lines.extend(said.is_cut.then(|| self.format.unusable()));
             return Ok(answer);
@@ -50,14 +50,14 @@ mod tests {
     use crate::scratch::Scratch;
 
     fn script(folder: &Scratch, text: &str) -> Script {
-        let says = super::super::Says { field: "error".into(), words: [("auth".to_owned(), Kind::SaidRefused)].into(), after: None };
+        let says = crate::database::Says { field: "error".into(), words: [("auth".to_owned(), Kind::SaidRefused)].into(), after: None };
         Script {
             program: Program {
                 command: ["/bin/sh", "-c", text].map(Into::into).to_vec(),
                 folder: folder.path(""),
                 settings: [("WHO".to_owned(), "n1".to_owned())].into(),
             },
-            format: Format { line: "load".into(), thing_from: vec!["node".into()], fields: vec![("cpu".into(), 0)], says: Some(says) },
+            format: Format { database: std::sync::Arc::new(crate::adapters::Influx), line: "load".into(), thing_from: vec!["node".into()], fields: vec![("cpu".into(), 0)], says: Some(says) },
             exit_codes: [(3, Failure::SaidNoConnection)].into(),
             most_bytes: 100_000,
         }

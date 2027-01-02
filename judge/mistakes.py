@@ -115,7 +115,7 @@ def run(command, awake, folder, longest=LONGEST, threads=4):
 
 
 # All that has checks of its own: the library, the parts of the program, and the whole program from the outside.
-OWN = [('lib footprint_etl checks', 'library'), ('bin footprint-etl checks', 'app'), ('test program checks', 'app'), ('test door checks', 'app'), ('test page checks', 'app')]
+OWN = [('lib footprint_etl checks', 'library'), ('lib footprint_etl_app checks', 'app'), ('test program checks', 'app'), ('test door checks', 'app'), ('test page checks', 'app')]
 
 
 def failed(printed):

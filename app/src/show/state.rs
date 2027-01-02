@@ -22,6 +22,7 @@ const FRESH: Duration = Duration::from_millis(500);
 const WAKES: Duration = Duration::from_secs(5);
 
 pub struct State<'a> {
+    name: &'a str,
     app: &'a App,
     time: RealTime,
     notes: Option<Notes>,
@@ -33,9 +34,10 @@ pub struct State<'a> {
     last: Option<(Instant, Value)>,
 }
 impl<'a> State<'a> {
-    pub fn new(app: &'a App) -> Self {
+    pub fn new(name: &'a str, app: &'a App) -> Self {
         let scripts = app.pass.iter().flat_map(|pass| &pass.scripts);
         Self {
+            name,
             app,
             time: RealTime::default(),
             notes: app.pass.as_ref().map(|pass| Notes::of(&pass.folder)),
@@ -70,9 +72,10 @@ impl<'a> State<'a> {
         let health = Health::of(&beside(&self.app.book, ".notes"), || self.time.clocks());
         let look = LastLook::of(&beside(&self.app.book, ".notes")).unwrap_or_default();
         let value = json!({
+            "app": self.name,
             "now": clocks.wall,
             "pace_s": self.app.settings.pace,
-            "door": pass.map(|pass| json!({"open": is == Is::Open, "hidden": matches!(is, Is::Hidden(_)), "no_sign": no_sign, "cannot_write": cannot_write, "listen": pass.listen, "database": pass.database, "strangers": self.strangers})),
+            "door": pass.map(|pass| json!({"open": is == Is::Open, "hidden": matches!(is, Is::Hidden(_)), "no_sign": no_sign, "cannot_write": cannot_write, "listen": pass.listen, "database": pass.database, "title": pass.kind.title(), "strangers": self.strangers})),
             "scripts": self.scripts.iter().map(|(name, rhythm, rounds)| script(name, *rhythm, rounds, &waits(name), door.as_ref().map(|door| (door, no_sign)), look.at, clocks.wall)).collect::<Vec<_>>(),
             "collector": health.map_or_else(|error| json!({"unreadable": error.kind().to_string()}), |health| json!(health)),
             "troubles": look.troubles.values().map(Vec::len).sum::<usize>(),
@@ -169,7 +172,7 @@ fn was_due(rhythm: Rhythm, rounds: &Rounds, is_new: &dyn Fn(&Round) -> bool) -> 
     // Those that were before the oldest one may only be forgotten.
     let known = before.or(rounds.all.front().filter(|_| rounds.all.len() >= ROUNDS))?;
     let came = known.passes.iter().map(|done| done.begun.at).max().unwrap_or(known.from);
-    Some(came + rhythm.0 - rhythm.0 / 10)
+    Some(came + rhythm.every - rhythm.every / 10)
 }
 /// The database let its last round wait for so long that the numbers in it can be too old by now. Its next round brings new ones.
 fn is_held(rhythm: Rhythm, rounds: &Rounds) -> bool {
@@ -203,7 +206,7 @@ fn script(name: &str, rhythm: Rhythm, rounds: &Rounds, waits: &[i64], door: Opti
         Some(_) => "fine",
     };
     json!({
-        "name": name, "every_s": rhythm.0 / 1000, "late_after_s": rhythm.oldest() / 1000, "state": state, "is_back": state == "fine" && is_back(rhythm, rounds, &is_new), "is_held": is_held(rhythm, rounds), "was_due": was_due(rhythm, rounds, &is_new),
+        "name": name, "every_s": rhythm.every / 1000, "late_after_s": rhythm.oldest() / 1000, "state": state, "is_back": state == "fine" && is_back(rhythm, rounds, &is_new), "is_held": is_held(rhythm, rounds), "was_due": was_due(rhythm, rounds, &is_new),
         "waits": waits.len(), "waits_s": oldest.map(|ms| ms.max(0) / 1000),
         "silent_s": silent.map(|ms| ms.max(0) / 1000),
         "rounds": rounds.all.iter().map(round).collect::<Vec<_>>(),
@@ -217,7 +220,7 @@ fn round(round: &Round) -> Value {
     })
 }
 fn pass(done: &Done) -> Value {
-    json!({"at": done.begun.at, "lines": done.begun.lines, "bytes": done.begun.bytes, "took": done.took.word(), "means": done.took.says(), "code": done.code, "ms": done.ms, "copy": done.copy})
+    json!({"at": done.begun.at, "lines": done.begun.lines, "is_unread": done.begun.is_unread, "bytes": done.begun.bytes, "took": done.took.word(), "means": done.took.says(), "code": done.code, "ms": done.ms, "copy": done.copy})
 }
 
 #[cfg(test)]
@@ -225,7 +228,7 @@ mod tests {
     use super::*;
     use footprint_etl::pass::{Begun, Journal, Took};
 
-    const RHYTHM: Rhythm = Rhythm(10_000);
+    const RHYTHM: Rhythm = Rhythm::every(10_000);
     /// What is known about a door that was open in these times. The last one is now.
     fn door(name: &str, times: &[(i64, i64)], is_open: bool) -> Opened {
         let folder = std::env::temp_dir().join(format!("footprint-etl-state-{name}-{}", std::process::id()));
@@ -247,7 +250,7 @@ mod tests {
     fn state(passes: &[(i64, Took)], waits: &[i64], door: &Opened, now: i64) -> String {
         let mut rounds = Rounds::new(RHYTHM, 5);
         for (at, took) in passes {
-            let begun = Begun { id: at.to_string(), from: None, at: *at, lines: Some(1), bytes: 1 };
+            let begun = Begun { id: at.to_string(), from: None, at: *at, lines: Some(1), bytes: 1, is_unread: false };
             rounds.add(Done { begun, took: *took, code: None, ms: 0, copy: true });
         }
         script("x", RHYTHM, &rounds, waits, Some((door, false)), None, now)["state"].as_str().unwrap().to_owned()
@@ -271,7 +274,7 @@ mod tests {
     fn a_round_says_how_much_of_it_was_not_taken_and_why() {
         let (open, mut rounds) = (door("round", &[(0, 10)], true), Rounds::new(RHYTHM, 5));
         for (at, took, ms) in [(0, Took::Yes, 5), (1, Took::Busy, 70)] {
-            let begun = Begun { id: at.to_string(), from: None, at, lines: Some(3), bytes: 1 };
+            let begun = Begun { id: at.to_string(), from: None, at, lines: Some(3), bytes: 1, is_unread: false };
             rounds.add(Done { begun, took, code: None, ms, copy: true });
         }
         let all = script("x", RHYTHM, &rounds, &[], Some((&open, false)), None, 10);
@@ -293,7 +296,7 @@ mod tests {
         // It is open and gives no sign of life. So nobody knows whether anybody came.
         let quiet = |passes: &[(i64, Took)], now: i64| {
             let mut rounds = Rounds::new(RHYTHM, 5);
-            passes.iter().for_each(|(at, took)| rounds.add(Done { begun: Begun { id: at.to_string(), from: None, at: *at, lines: Some(1), bytes: 1 }, took: *took, code: None, ms: 0, copy: true }));
+            passes.iter().for_each(|(at, took)| rounds.add(Done { begun: Begun { id: at.to_string(), from: None, at: *at, lines: Some(1), bytes: 1, is_unread: false }, took: *took, code: None, ms: 0, copy: true }));
             script("x", RHYTHM, &rounds, &[], Some((&door("quiet", &[(0, 10_000)], true), true)), None, now)["state"].clone()
         };
         assert_eq!([30_000, 30_001, 900_000].map(|now| quiet(&[(0, Took::Yes)], now)), ["fine", "hidden", "hidden"]);
@@ -307,7 +310,7 @@ mod tests {
         let is_back = |passes: &[(i64, i64, Took)], looked: i64| {
             let mut rounds = Rounds::new(rhythm, 5);
             for (at, ms, took) in passes {
-                let begun = Begun { id: at.to_string(), from: None, at: *at, lines: Some(1), bytes: 1 };
+                let begun = Begun { id: at.to_string(), from: None, at: *at, lines: Some(1), bytes: 1, is_unread: false };
                 rounds.add(Done { begun, took: *took, code: None, ms: *ms, copy: true });
             }
             script("x", rhythm, &rounds, &[], Some((&open, false)), Some(looked), 62_000)["is_back"] == true
@@ -329,7 +332,7 @@ mod tests {
         let all = |passes: &[(i64, i64)], looked: Option<i64>| {
             let mut rounds = Rounds::new(RHYTHM, ROUNDS);
             for (at, ms) in passes {
-                rounds.add(Done { begun: Begun { id: at.to_string(), from: None, at: *at, lines: Some(1), bytes: 1 }, took: Took::Yes, code: None, ms: *ms, copy: true });
+                rounds.add(Done { begun: Begun { id: at.to_string(), from: None, at: *at, lines: Some(1), bytes: 1, is_unread: false }, took: Took::Yes, code: None, ms: *ms, copy: true });
             }
             script("x", RHYTHM, &rounds, &[], Some((&open, false)), looked, 62_000)
         };

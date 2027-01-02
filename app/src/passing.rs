@@ -9,11 +9,13 @@ use std::sync::Arc;
 use std::time::Duration;
 
 /// The door stays open until somebody ends it. It needs nothing of all the rest.
-pub fn open(pass: &Passing, stop: &dyn Fn() -> bool) -> Result<(), String> {
+pub fn open(name: &'static str, pass: &Passing, stop: &dyn Fn() -> bool) -> Result<(), String> {
     let record = pass.folder.join("last-trouble.json");
     let door = Arc::new(Door {
+        name,
         scripts: pass.scripts.iter().map(|(name, _)| name.clone()).collect(),
         most_bytes: pass.most_bytes,
+        database: pass.kind.clone(),
         journal: Arc::new(Journal::open(&pass.folder, pass.keep, &pass.scripts)?),
         onward: Arc::new(pass.onward()?),
         time: Arc::new(RealTime::default()),

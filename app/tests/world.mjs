@@ -27,7 +27,8 @@ export const saved = (change = {}) => ({ name: 'saved', script: null, database_f
 /** What is listed by name: who it is, in the source "load". */
 export const listed = (who, kind, since) => ({ about: 'numbers', who, source: 'load', kind, since: new Date(since * 1000).toISOString() });
 export const gone = (kind) => ({ why: legend.kind[kind].why, means: legend.why[legend.kind[kind].why]?.says ?? kind, seen: { kind } });
-export const world = (change) => ({ now: 9000, pace_s: 10, door: { open: true, hidden: false, listen: 'here', database: 'there', strangers: 0 }, scripts: [script()], sources: [load(), saved()], troubles: 0, the_first_of_them: [], collector: { looks: true, runs: true }, ...change });
+const door = { open: true, hidden: false, listen: 'here', database: 'there', strangers: 0 };
+export const world = (change) => ({ app: 'footprint-etl', now: 9000, pace_s: 10, scripts: [script()], sources: [load(), saved()], troubles: 0, the_first_of_them: [], collector: { looks: true, runs: true }, ...change, door: change?.door === null ? null : { title: 'InfluxDB', ...(change?.door ?? door) } });
 /** Plays all stories, and says which of them went wrong. */
 export async function play(stories) {
   let wrong = 0;

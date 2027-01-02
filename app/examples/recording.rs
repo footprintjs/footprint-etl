@@ -2,10 +2,7 @@
 //! and the whole record of each look. Only for trying out a screen.
 //!
 //! `recording SETTINGS SECONDS FOLDER`
-// It needs only a part of them.
-#[allow(dead_code)]
-#[path = "../src/settings.rs"]
-mod settings;
+use footprint_etl_app::{Kit, settings};
 use footprint_etl::look::Collector;
 use footprint_rs::{Event, EventKind};
 use serde_json::json;
@@ -21,7 +18,7 @@ fn main() -> Result<(), String> {
     let seconds = Duration::from_secs(seconds.parse().map_err(|_| "no whole number of seconds")?);
     let file = |name: &str| File::create(Path::new(folder).join(name)).map(Mutex::new).map_err(|e| e.to_string());
     let (steps, looks) = (file("steps.jsonl")?, file("looks.jsonl")?);
-    let app = settings::read(Path::new(path))?;
+    let app = settings::read(&Kit::default(), Path::new(path))?;
     let mut ports = app.ports();
     ports.observers.push(Arc::new(move |event: &Event| {
         if matches!(event.kind, EventKind::Read | EventKind::Write | EventKind::Touches | EventKind::Commit) {

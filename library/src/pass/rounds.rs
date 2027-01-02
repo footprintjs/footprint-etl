@@ -4,22 +4,34 @@ use super::journal::Done;
 use super::took::Took;
 use std::collections::VecDeque;
 
-/// How often a script comes, in thousandths of a second. Somebody who knows its timer says it in the settings.
+/// How often a script comes, and when it is late, in thousandths of a second. Somebody who knows its timer says it in the settings.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Rhythm(pub i64);
+pub struct Rhythm {
+    pub every: i64,
+    late_after: i64,
+}
 impl Rhythm {
+    /// Without another word it is late after two rounds and a little patience.
+    pub const fn every(every: i64) -> Self {
+        Self { every, late_after: every.saturating_mul(2).saturating_add(if every < 60_000 { every } else { 60_000 }) }
+    }
+    /// For one that is to be missed earlier or later than that. Nothing: that is too soon. Until the next round is over the last one has to
+    /// speak for it, so with less than this every healthy script would be late for a moment in each round.
+    pub fn late_after(self, late_after: i64) -> Option<Self> {
+        (late_after > self.every.saturating_add(self.together())).then_some(Self { late_after, ..self })
+    }
     /// So far apart two passes of one round can be.
     pub fn together(self) -> i64 {
-        (self.0 / 2).clamp(1, 60_000)
+        (self.every / 2).clamp(1, 60_000)
     }
     /// Does somebody who comes `from` then `until` then belong to the round that goes from `begun` to `ended`? However close they are: a
     /// script comes only once in its rhythm, so what begins about one rhythm later is its next round.
     pub fn belongs(self, (begun, ended): (i64, i64), (from, until): (i64, i64)) -> bool {
-        from - ended <= self.together() && begun - until <= self.together() && (from - begun).abs() < self.0 - self.0 / 10
+        from - ended <= self.together() && begun - until <= self.together() && (from - begun).abs() < self.every - self.every / 10
     }
-    /// When nothing has come for so long, it is late: two rounds, and a little patience.
+    /// When nothing has come for so long, it is late.
     pub fn oldest(self) -> i64 {
-        self.0.saturating_mul(2).saturating_add(self.0.min(60_000))
+        self.late_after
     }
 }
 
@@ -31,8 +43,10 @@ pub struct Round {
     pub until: i64,
     /// All of them. Only the last ones are kept one by one.
     pub count: usize,
-    /// What the database took. Nothing: something was packed, so nobody can count it.
+    /// What the database took. Nothing: something was packed, so nobody can count it, or `is_unread`.
     pub lines: Option<usize>,
+    /// Our adapter broke at a part of it.
+    pub is_unread: bool,
     pub not_taken: usize,
     pub slowest: i64,
     /// The last one that the database did not take.
@@ -84,13 +98,14 @@ impl Rounds {
                     self.all.pop_front();
                     (n, self.first) = (n - 1, self.first.saturating_sub(1));
                 }
-                self.all.insert(n, Round { passes: VecDeque::new(), from, until, count: 0, lines: Some(0), not_taken: 0, slowest: 0, trouble: None });
+                self.all.insert(n, Round { passes: VecDeque::new(), from, until, count: 0, lines: Some(0), is_unread: false, not_taken: 0, slowest: 0, trouble: None });
                 n
             }
         };
         let round = &mut self.all[n];
         (round.from, round.until) = (round.from.min(from), round.until.max(until));
         round.count += 1;
+        round.is_unread |= done.begun.is_unread;
         round.slowest = round.slowest.max(done.ms);
         if done.took == Took::Yes {
             round.lines = round.lines.zip(done.begun.lines).map(|(all, more)| all + more);
@@ -119,12 +134,12 @@ mod tests {
     use crate::pass::Begun;
 
     fn done(at: i64, lines: Option<usize>, took: Took) -> Done {
-        Done { begun: Begun { id: format!("{at}-0"), from: Some("disks".into()), at, lines, bytes: 1 }, took, code: None, ms: 10, copy: true }
+        Done { begun: Begun { id: format!("{at}-0"), from: Some("disks".into()), at, lines, bytes: 1, is_unread: false }, took, code: None, ms: 10, copy: true }
     }
 
     #[test]
     fn what_comes_shortly_after_one_another_is_one_round() {
-        let mut rounds = Rounds::new(Rhythm(300_000), 2);
+        let mut rounds = Rounds::new(Rhythm::every(300_000), 2);
         rounds.add(done(1000, Some(5), Took::Yes));
         rounds.add(done(50_000, Some(7), Took::NotUnderstood));
         rounds.add(done(109_000, Some(3), Took::Yes));
@@ -143,7 +158,7 @@ mod tests {
     /// The first one waited so long that two others were done before it. Nothing was missing in between.
     #[test]
     fn who_waited_for_long_stands_where_he_came() {
-        let mut rounds = Rounds::new(Rhythm(5000), 3);
+        let mut rounds = Rounds::new(Rhythm::every(5000), 3);
         let begins = |rounds: &Rounds| rounds.all.iter().map(|round| round.from).collect::<Vec<_>>();
         for at in [0, 35_000, 41_000] {
             rounds.add(done(at, Some(1), Took::Yes));
@@ -162,7 +177,7 @@ mod tests {
     /// The clock was two hours ahead, and somebody has set it right. What comes now is the newest, whatever its time says.
     #[test]
     fn after_the_clock_was_set_back_the_newest_is_what_came_last() {
-        let (mut rounds, wrong) = (Rounds::new(Rhythm(5000), 4), 7_200_000);
+        let (mut rounds, wrong) = (Rounds::new(Rhythm::every(5000), 4), 7_200_000);
         for at in [wrong, wrong + 5000, 0, 5000, 10_000] {
             rounds.add(done(at, Some(1), Took::Yes));
         }
@@ -175,7 +190,7 @@ mod tests {
         assert_eq!(rounds.all.iter().map(|round| (round.from, round.count)).collect::<Vec<_>>(), [(0, 1), (2600, 3), (10_000, 1), (15_000, 1)]);
         // Half an hour, or two minutes, is enough. A little is not: the clock of a computer is set right by parts of a second all the time.
         for (back, newest) in [(1_800_000, 0), (120_000, 0), (30_000, 0)] {
-            let mut rounds = Rounds::new(Rhythm(5000), 4);
+            let mut rounds = Rounds::new(Rhythm::every(5000), 4);
             rounds.add(done(back, Some(1), Took::Yes));
             rounds.add(done(newest, Some(1), Took::Yes));
             assert_eq!(rounds.all.back().unwrap().from == newest, back > BACK, "{back}");
@@ -184,7 +199,7 @@ mod tests {
 
     #[test]
     fn a_round_counts_when_it_is_over() {
-        let mut rounds = Rounds::new(Rhythm(300_000), 3);
+        let mut rounds = Rounds::new(Rhythm::every(300_000), 3);
         let from = |rounds: &Rounds, now, waits: &[i64]| rounds.last_over(now, waits).map(|round| round.from);
         assert_eq!(from(&rounds, 0, &[]), None);
         rounds.add(done(1000, Some(5), Took::Yes));
@@ -199,7 +214,7 @@ mod tests {
     /// Three batches, 4 seconds apart, every 12 seconds: there is never a longer pause, and still they are rounds.
     #[test]
     fn a_script_that_hardly_pauses_has_rounds_too() {
-        let mut rounds = Rounds::new(Rhythm(12_000), 9);
+        let mut rounds = Rounds::new(Rhythm::every(12_000), 9);
         for n in 0..9 {
             // Its timer is not exact.
             rounds.add(done(n * 4000 - (n / 3) * 7, Some(5000), Took::Yes));
@@ -209,6 +224,10 @@ mod tests {
 
     #[test]
     fn a_script_is_late_after_two_rounds_and_a_little_patience() {
-        assert_eq!([5_000, 300_000, 14_400_000].map(|every| (Rhythm(every).together(), Rhythm(every).oldest())), [(2500, 15_000), (60_000, 660_000), (60_000, 28_860_000)]);
+        assert_eq!([5_000, 300_000, 14_400_000].map(|every| (Rhythm::every(every).together(), Rhythm::every(every).oldest())), [(2500, 15_000), (60_000, 660_000), (60_000, 28_860_000)]);
+        // Or when somebody says so. What belongs together stays the same.
+        let seldom = Rhythm::every(14_400_000).late_after(15_000_000).unwrap();
+        assert_eq!((seldom.together(), seldom.oldest()), (60_000, 15_000_000));
+        assert_eq!([(300_000, 360_000), (300_000, 360_001), (10_000, 15_000), (10_000, 15_001)].map(|(every, late)| Rhythm::every(every).late_after(late).is_some()), [false, true, false, true]);
     }
 }
