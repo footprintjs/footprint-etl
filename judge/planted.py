@@ -1225,3 +1225,4 @@ one('propose: a conversion is a version', 'word.starts_with(one)', '(word.starts
 one('propose: what sounds like a version stands in front of the others', 'sort_by_cached_key(|label| (sounds_like_a_version(label),', 'sort_by_cached_key(|label| (if @@ { is_a_version(label) } else { sounds_like_a_version(label) },')
 one('propose: what sounds like a version is a name', '!sounds_like_a_version(label)).count()', '!(if @@ { is_a_version(label) } else { sounds_like_a_version(label) })).count()')
 one('propose: after capitals no word begins', 'signs.peek().is_some_and(', '!@@ && signs.peek().is_some_and(')
+one('propose: what only sounds like a version is left out', 'is_a_version(label)) && things', '(if @@ { sounds_like_a_version(label) } else { is_a_version(label) })) && things')

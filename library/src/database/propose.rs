@@ -296,6 +296,12 @@ mod tests {
             assert_eq!(changed, format!("server,{label} perhaps without {label}: server 1/2"), "{label}");
         }
         assert_eq!(named(&["server=s1,nodeVersion=1", "server=s1,nodeVersion=2"]), "server,nodeVersion perhaps without nodeVersion: server 1/2");
+        // The old one is gone for long enough. A version is left out then, and what only sounds like one is not.
+        let gone = |label: &str| {
+            let of = |n: u8| format!("host=a,{label}={n}");
+            named(&[&of(1), &of(1), &of(2), &of(2), &of(2)])
+        };
+        assert_eq!([gone("OSVersion"), gone("osversion")], ["host without OSVersion: host 1/2", "host,osversion perhaps without osversion: host 1/2"]);
     }
     /// Until it has been away for long enough nobody knows whether it comes again. Then the two are two, and it is said.
     #[test]
