@@ -11,7 +11,7 @@ fn main() -> ExitCode {
     start(Kit {
         name: "own-app",
         databases: vec![Arc::new(shelf::Shelf)],
-        scripts: vec![Known { name: "disks", every_s: 300, late_after_s: Some(900), hint: "SHELF in disks.env" }],
+        scripts: vec![Known { name: "disks", every_s: 300, late_after_s: Some(500), hint: "SHELF in disks.env" }],
         settings: [("pace_s".into(), json!(1)), ("busy_ms".into(), json!(100)), ("tell".into(), tell)].into_iter().collect(),
     })
 }

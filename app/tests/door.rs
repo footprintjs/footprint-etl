@@ -206,7 +206,7 @@ fn an_app_of_its_own_has_another_database() {
     let said = says(&["setup", "etl", &format!("http://{base}")]);
     assert!(said.contains("disks: http://127.0.0.1:8087/from/disks\n    SHELF in disks.env\n") && said.contains("own-app up etl/settings.json"), "{said}");
     folder.settings(|s| {
-        assert_eq!((&s["pace_s"], &s["pass"]["scripts"]), (&json!(1), &json!([{"name": "disks", "every_s": 300, "late_after_s": 900}])));
+        assert_eq!((&s["pace_s"], &s["pass"]["scripts"]), (&json!(1), &json!([{"name": "disks", "every_s": 300, "late_after_s": 500}])));
         (s["pass"]["listen"], s["show"]) = (json!(door.to_string()), json!(screen.to_string()));
     });
     let up = || Running(program(&["up", "etl/settings.json"]).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap());

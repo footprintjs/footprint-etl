@@ -65,9 +65,9 @@ fn about(script: &str, round: &Round) -> Line {
     let count = |n: usize| Field::Number(n as i64);
     // When it took at least a part, the numbers say how much.
     let why = round.trouble.filter(|_| round.not_taken == round.count).and_then(|took| took.kind());
-    // Without this it would look as if the script had packed it.
-    let why = why.or(round.is_unread.then_some(Kind::NotNoted));
-    line(script, Stamp::At(round.until), why, vec![round.lines.map_or(Field::Packed, count), count(round.not_taken), Field::Number(round.slowest)])
+    // How many lines there were is all that we do not know of these. And nobody has packed them.
+    let uncounted = if round.is_unread { Field::NotRead } else { Field::Packed };
+    line(script, Stamp::At(round.until), why, vec![round.lines.map_or(uncounted, count), count(round.not_taken), Field::Number(round.slowest)])
 }
 fn line(script: &str, time: Stamp, why: Option<Kind>, values: Vec<Field>) -> Line {
     Line { thing: script.into(), series: None, time, why, values }
@@ -180,7 +180,8 @@ mod tests {
             stage.journal.as_ref().unwrap().note(&Entry::Done(Done { begun, took, code: None, ms: 0, copy: false })).unwrap();
         };
         note(1000, Took::Yes);
-        assert_eq!(stage.says(62_000).unwrap().0, Some(Kind::NotNoted));
+        assert_eq!(stage.says(62_000), Ok((None, vec![Field::NotRead, Field::Number(0), Field::Number(0)], Stamp::At(1000))));
+        // What the database refused is said all the same.
         note(301_000, Took::NoConnection);
         assert_eq!(stage.says(362_000).unwrap().0, Some(Kind::SaidNoConnection));
     }

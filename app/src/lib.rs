@@ -6,7 +6,7 @@
 //! use footprint_etl_app::{Kit, Known, start};
 //!
 //! fn main() -> std::process::ExitCode {
-//!     let disks = Known { name: "disks", every_s: 300, late_after_s: Some(900), hint: "DATABASE_URL in disks.env" };
+//!     let disks = Known { name: "disks", every_s: 300, late_after_s: Some(500), hint: "DATABASE_URL in disks.env" };
 //!     start(Kit { name: "my-etl", scripts: vec![disks], ..Kit::default() })
 //! }
 //! ```

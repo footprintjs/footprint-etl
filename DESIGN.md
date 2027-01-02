@@ -660,8 +660,7 @@ that it knows, and the scripts that it knows with their rhythms. So an app for o
 of this one.
 
 **When a script is late** can be said for each script (`late_after_s`). Without it, it is after two of its rounds and a minute, or after
-three rounds when it comes more often than once a minute. For a script that runs every few minutes one wants to wait a little longer, and
-for one that runs every few hours not a whole second round.
+three rounds when it comes more often than once a minute.
 One rule says how soon that can be: more than one round and the time that a round may take (half of it, and at most a minute). Until the
 next round is over, the last one has to speak for the script. With less, a healthy script would have a gap in each round.
 The same time says how old a number can be. So when one system is missing in an answer that came, its last number also counts for that long.

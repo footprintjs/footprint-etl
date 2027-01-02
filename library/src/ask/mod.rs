@@ -67,6 +67,8 @@ pub enum Field {
     NotMade,
     /// It was packed, so nobody can see it.
     Packed,
+    /// Our own adapter broke at it.
+    NotRead,
 }
 
 /// Why there was no answer. Whoever notices it says which of these it was.

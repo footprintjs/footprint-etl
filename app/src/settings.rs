@@ -517,7 +517,7 @@ mod tests {
     /// When a script is late says also how old its numbers can be. Two rules for that would not agree.
     #[test]
     fn a_number_is_too_old_when_its_script_is_late() {
-        for (late, oldest) in [(Value::Null, 660_000), (json!(900), 900_000)] {
+        for (late, oldest) in [(Value::Null, 660_000), (json!(500), 500_000)] {
             let Ok(app) = with(|settings| {
                 settings["pass"] = json!({"listen": "127.0.0.1:1", "database": "http://db.example:8086", "scripts": [{"name": "disks", "every_s": 300, "late_after_s": late}]});
                 settings["sources"][0]["arrives"] = json!("disks");

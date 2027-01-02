@@ -71,7 +71,7 @@ pub(crate) fn rhythm(name: &str, every_s: i64, late_after_s: Option<i64>) -> Res
     let rhythm = Rhythm::every(every_s * 1000);
     let Some(late) = late_after_s else { return Ok(rhythm) };
     let soonest = || (every_s * 1000 + rhythm.together()) / 1000;
-    Some(late).filter(|late| *late <= 3 * A_YEAR).and_then(|late| rhythm.late_after(late * 1000)).ok_or_else(|| {
+    Some(late).filter(|late| (1..=3 * A_YEAR).contains(late)).and_then(|late| rhythm.late_after(late * 1000)).ok_or_else(|| {
         format!("the script {name:?} can only be late after more than {} seconds, and at most three years. Until then its next round may still be on its way", soonest())
     })
 }
@@ -161,8 +161,8 @@ mod tests {
         let Ok(pass) = with(|_| ()) else { panic!("refused") };
         assert_eq!((pass.address("disks"), pass.database.clone()), ("http://127.0.0.1:1/from/disks".into(), "https://db.example:8086/influx".into()));
         assert_eq!((pass.folder.as_path(), pass.rhythm("disks"), pass.rhythm("x")), (Path::new("/f/pass"), Some(Rhythm::every(300_000)), None));
-        let Ok(pass) = with(|pass| (pass["kind"], pass["scripts"][0]["late_after_s"]) = (json!("influxdb"), json!(900))) else { panic!("refused") };
-        assert_eq!(pass.rhythm("disks").map(Rhythm::oldest), Some(900_000));
+        let Ok(pass) = with(|pass| (pass["kind"], pass["scripts"][0]["late_after_s"]) = (json!("influxdb"), json!(500))) else { panic!("refused") };
+        assert_eq!(pass.rhythm("disks").map(Rhythm::oldest), Some(500_000));
     }
 
     #[test]
@@ -172,7 +172,7 @@ mod tests {
             ("database", json!("me:secret@db")), ("database", json!("https://me:secret@db.example:8086/influx")), ("database", json!("http://localhost:1/x")), ("database", json!("http://db:8086/api/v2/write")), ("database", json!("http://db:8086/write/")), ("limit_s", json!(0)), ("keep_s", json!(0)), ("most_mb", json!(0)),
             ("scripts", json!([{"name": "a/b", "every_s": 1}])), ("scripts", json!([{"name": "a", "every_s": 0}])), ("scripts", json!([{"name": "a", "every_s": 9_223_372_036_854_775_807_i64}])),
             ("scripts", json!([{"name": "a", "every_s": 1}, {"name": "a", "every_s": 1}])), ("curl", json!({"command": []})),
-            ("kind", json!("paper")), ("scripts", json!([{"name": "a", "every_s": 300, "late_after_s": 360}])), ("scripts", json!([{"name": "a", "every_s": 300, "late_after_s": i64::MAX}])),
+            ("kind", json!("paper")), ("scripts", json!([{"name": "a", "every_s": 300, "late_after_s": 360}])), ("scripts", json!([{"name": "a", "every_s": 300, "late_after_s": i64::MAX}])), ("scripts", json!([{"name": "a", "every_s": 300, "late_after_s": i64::MIN / 1000 - 1}])),
         ] {
             let why = why(name, value);
             assert!(!why.is_empty() && !why.contains("secret"), "{name}: {why:?}");

@@ -51,7 +51,13 @@ pub fn setup(kit: &Kit, folder: &Path, database: &str, scripts: &[&str]) -> Resu
         "show": SHOW,
         "more_sources": "sources.json",
     });
-    kit.settings.iter().for_each(|(name, value)| put(&mut settings[name], value));
+    for (name, value) in &kit.settings {
+        match (settings[name].as_object_mut(), value.as_object()) {
+            // Most of "pass" is what somebody typed, so a kit can change one word of it and leave the others.
+            (Some(ours), Some(theirs)) if name == "pass" => ours.extend(theirs.clone()),
+            _ => settings[name] = value.clone(),
+        }
+    }
     // What somebody has typed counts more than what the kit says.
     let pass = settings["pass"].as_object_mut().ok_or("\"pass\" in the kit of this app has to hold names and values")?;
     pass.extend([("database".into(), json!(database)), ("scripts".into(), json!(scripts))]);
@@ -76,13 +82,6 @@ pub fn setup(kit: &Kit, folder: &Path, database: &str, scripts: &[&str]) -> Resu
     app.show.iter().try_for_each(|show| answer(format_args!("Look at it: http://{show}")))?;
     answer("")?;
     addresses(kit, &app)
-}
-/// Name by name, so a kit can change one of them and leave the others.
-fn put(into: &mut Value, new: &Value) {
-    match (into.as_object_mut(), new.as_object()) {
-        (Some(old), Some(new)) => new.iter().for_each(|(name, value)| put(old.entry(name.clone()).or_insert(Value::Null), value)),
-        _ => *into = new.clone(),
-    }
 }
 /// A path as it has to be typed, also with a space in it.
 fn typed(path: &Path) -> String {
@@ -179,9 +178,9 @@ mod tests {
             setup(&kit, &folder, "http://db.example:8086", &["disks=300"]).map(|()| serde_json::from_slice::<Value>(&std::fs::read(folder.join("settings.json")).unwrap()).unwrap())
         };
         let pass = json!({"listen": "127.0.0.1:1234", "database": "http://db.example:8086", "scripts": [{"name": "disks", "every_s": 300}]});
-        let port = json!({"pass": {"listen": "127.0.0.1:1234", "database": "http://other:1", "scripts": []}, "show": null, "tell": {"misses": 2}});
+        let port = json!({"pass": {"listen": "127.0.0.1:1234", "database": "http://other:1", "scripts": []}, "show": null, "tell": {"program": {"command": ["/usr/bin/true"]}}});
         let made = with(port.clone(), 1).unwrap();
-        assert_eq!((&made["pass"], &made["show"], &made["tell"]), (&pass, &Value::Null, &json!({"file": "messages.jsonl", "misses": 2})));
+        assert_eq!((&made["pass"], &made["show"], &made["tell"]), (&pass, &Value::Null, &json!({"program": {"command": ["/usr/bin/true"]}})));
         // With more than one the settings say which.
         assert_eq!(with(port, 2).unwrap()["pass"]["kind"], "influxdb");
         assert!(with(json!({"pass": 1}), 1).is_err());
