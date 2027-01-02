@@ -3,8 +3,8 @@
 //! So the answer at each look is the newest line of everybody, with its own time. When the script stops coming, the lines get old, and
 //! then the reason is that, with the age as evidence. Unless it is our own door that was closed: that is asked first. The answer depends
 //! only on the files that are there, so a new start of our program changes nothing.
-use super::influx::Format;
 use crate::ask::{Answer, Failure, Field, Line, Source, Stamp};
+use crate::database::Format;
 use crate::pass::{AtTheDoor, Copy, Noted, Rhythm};
 use std::collections::{BTreeMap, HashSet};
 use std::io::ErrorKind;
@@ -73,7 +73,7 @@ impl Source for Arrived {
                 }
                 let answer = match std::fs::read(&copy.path) {
                     Ok(_) if copy.is_packed => Ok(Answer::default()),
-                    Ok(text) => self.format.read_in(&text, copy.unit),
+                    Ok(text) => self.format.read(&text, Some(&copy.times)),
                     // It was so old that it has just been removed.
                     Err(error) if error.kind() == ErrorKind::NotFound => continue,
                     Err(error) => return Err(code(error)),
@@ -209,7 +209,7 @@ fn time(line: &Line) -> i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::pass::{Begun, Done, Entry, Journal, Took, Unit};
+    use crate::pass::{Begun, Done, Entry, Journal, Took};
     use crate::scratch::{Scratch, StandsStill};
 
     struct Stage {
@@ -219,9 +219,9 @@ mod tests {
         source: Arrived,
     }
     const KEEP: i64 = 3_600_000;
-    const RHYTHM: Rhythm = Rhythm(300_000);
+    const RHYTHM: Rhythm = Rhythm::every(300_000);
     fn source(folder: &Scratch, clock: &Arc<StandsStill>) -> Arrived {
-        let format = Format { line: "load".into(), thing_from: vec!["node".into()], fields: vec![("cpu".into(), 0), ("free".into(), 0)], says: None };
+        let format = Format { database: Arc::new(crate::adapters::Influx), line: "load".into(), thing_from: vec!["node".into()], fields: vec![("cpu".into(), 0), ("free".into(), 0)], says: None };
         Arrived::new(AtTheDoor { folder: folder.path("p"), script: "disks".into(), rhythm: RHYTHM, time: clock.clone() }, format)
     }
     fn stage() -> Stage {
@@ -238,11 +238,11 @@ mod tests {
             self.journal.stays_open(now);
         }
         fn sends(&self, at: i64, text: &str) {
-            self.sends_in(Some(Unit::Billionths), at, text);
+            self.sends_in("ns", at, text);
         }
-        fn sends_in(&self, unit: Option<Unit>, at: i64, text: &str) {
+        fn sends_in(&self, times: &str, at: i64, text: &str) {
             self.at(at);
-            self.journal.copy("disks", &format!("{at}-0"), Some((text.as_bytes(), unit))).unwrap();
+            self.journal.copy("disks", &format!("{at}-0"), Some((text.as_bytes(), times))).unwrap();
             self.journal.tidy(at, true);
         }
         /// Each line: who, what else it says about itself, its number and its time. A new start says the same.
@@ -269,11 +269,11 @@ mod tests {
     fn the_newest_line_of_everybody_counts_until_it_comes_again() {
         let stage = stage();
         assert_eq!(stage.has_no_answer(), Failure::NothingYet);
-        stage.sends_in(None, T, &format!("load,node=a cpu=1 {T}\nload,node=b cpu=2 {T}\nother,node=a cpu=7 {T}"));
+        stage.sends_in("unknown", T, &format!("load,node=a cpu=1 {T}\nload,node=b cpu=2 {T}\nother,node=a cpu=7 {T}"));
         assert_eq!(stage.says(), [format!("a - 1 {T}"), format!("b - 2 {T}")]);
         // The same one again changes nothing. `b` does not come any more, and its time says how old it is.
         let later = T + 300_000;
-        stage.sends_in(Some(Unit::Thousandths), later, &format!("load,node=a cpu=3 {later}"));
+        stage.sends_in("ms", later, &format!("load,node=a cpu=3 {later}"));
         assert_eq!(stage.says(), [format!("a - 3 {later}"), format!("b - 2 {T}")]);
         // A line without a time is from when it came.
         stage.sends(later + 300_000, "load,node=a cpu=4");
@@ -286,7 +286,7 @@ mod tests {
     #[test]
     fn the_parts_of_one_round_belong_together() {
         let stage = stage();
-        let sends = |at, text| stage.sends_in(Some(Unit::Seconds), at, text);
+        let sends = |at, text| stage.sends_in("s", at, text);
         sends(T, "load,node=a,disk=x cpu=1 1798621200\nload,node=b cpu=2 1798621200");
         sends(T + 1000, "load,node=a,disk=y cpu=5 1798621200");
         sends(T + 2000, "load,node=b cpu=2 1798621200");
@@ -300,8 +300,8 @@ mod tests {
     #[test]
     fn an_older_line_that_comes_later_does_not_count() {
         let stage = stage();
-        stage.sends_in(None, T, &format!("load,node=a cpu=2 {}\nload,node=a cpu=1 {}", T - 1000, T - 2000));
-        stage.sends_in(None, T + 1000, &format!("load,node=a cpu=0 {}", T - 3000));
+        stage.sends_in("unknown", T, &format!("load,node=a cpu=2 {}\nload,node=a cpu=1 {}", T - 1000, T - 2000));
+        stage.sends_in("unknown", T + 1000, &format!("load,node=a cpu=0 {}", T - 3000));
         assert_eq!(stage.says(), [format!("a - 2 {}", T - 1000)]);
     }
 
@@ -309,7 +309,7 @@ mod tests {
     fn lines_that_nobody_can_use_are_counted_in_their_own_round() {
         let stage = stage();
         stage.sends(T, "load,node= cpu=1\nload,node=a cpu=1\n\u{1}\0");
-        stage.journal.copy("disks", &format!("{}-0", T + 1000), Some((b"\xff\xfe", None))).unwrap();
+        stage.journal.copy("disks", &format!("{}-0", T + 1000), Some((b"\xff\xfe", "unknown"))).unwrap();
         let empty = |all: Vec<String>| all.iter().filter(|line| line.starts_with(' ')).count();
         assert_eq!(empty(stage.says()), 3);
         stage.sends(T + 300_000, "load,node=a cpu=1");
@@ -338,14 +338,14 @@ mod tests {
             lines.iter().map(|line| (line.thing.to_string(), [line.values[0], line.values[1]])).collect()
         };
         let (one, two, none) = (Field::Number(1), Field::Number(2), Field::NotThere);
-        stage.sends_in(None, T, &format!("load,node=a cpu=1 {T}\nload,node=a free=2 {T}"));
+        stage.sends_in("unknown", T, &format!("load,node=a cpu=1 {T}\nload,node=a free=2 {T}"));
         assert_eq!(both(&stage), [("a".into(), [one, two])]);
         // The next round, with a time of its own for each. And what comes twice counts once, the last time.
         let later = T + 300_000;
-        stage.sends_in(None, later, &format!("load,node=a cpu=7 {later}\nload,node=a free=2 {}\nload,node=a cpu=1 {later}", later + 1));
+        stage.sends_in("unknown", later, &format!("load,node=a cpu=7 {later}\nload,node=a free=2 {}\nload,node=a cpu=1 {later}", later + 1));
         assert_eq!(both(&stage), [("a".into(), [none, two]), ("a".into(), [one, none])]);
         // It is there, but it says nothing that we know.
-        stage.sends_in(None, later + 300_000, &format!("load,node=a x=7 {0}\nload,node=a x=8 {0}", later + 300_000));
+        stage.sends_in("unknown", later + 300_000, &format!("load,node=a x=7 {0}\nload,node=a x=8 {0}", later + 300_000));
         assert_eq!(both(&stage), [("a".into(), [none, none])]);
     }
 
@@ -355,7 +355,7 @@ mod tests {
         // Seconds, and the address does not say so. The database puts them into 1970.
         stage.sends(T, "load,node=a cpu=1 1798621200");
         assert_eq!(stage.says(), ["a - 1 1798"]);
-        stage.sends_in(Some(Unit::Minutes), T + 300_000, "load,node=a cpu=1 29977020");
+        stage.sends_in("m", T + 300_000, "load,node=a cpu=1 29977020");
         assert_eq!(stage.says(), [format!("a - 1 {T}")]);
     }
 
@@ -364,8 +364,8 @@ mod tests {
     fn a_round_from_a_wrong_clock_is_over_with_the_next_one() {
         let stage = stage();
         let wrong = T + 7_200_000;
-        stage.sends_in(None, wrong, &format!("load,node=a cpu=1 {wrong}"));
-        stage.sends_in(None, T, &format!("load,node=a cpu=2 {T}"));
+        stage.sends_in("unknown", wrong, &format!("load,node=a cpu=1 {wrong}"));
+        stage.sends_in("unknown", T, &format!("load,node=a cpu=2 {T}"));
         assert_eq!(stage.says(), [format!("a - 2 {T}")]);
     }
 
@@ -373,26 +373,26 @@ mod tests {
     #[test]
     fn what_came_first_counts_as_first_however_late_it_is_written() {
         let stage = stage();
-        stage.sends_in(None, T, &format!("load,node=b cpu=5 {T}"));
+        stage.sends_in("unknown", T, &format!("load,node=b cpu=5 {T}"));
         let second = T + 300_000;
-        stage.sends_in(None, second, &format!("load,node=a cpu=2 {second}"));
+        stage.sends_in("unknown", second, &format!("load,node=a cpu=2 {second}"));
         assert_eq!(stage.says(), [format!("a - 2 {second}"), format!("b - 5 {T}")]);
         let first = format!("load,node=a cpu=1 {}", T + 100);
-        stage.journal.copy("disks", &format!("{}-0", T + 100), Some((first.as_bytes(), None))).unwrap();
+        stage.journal.copy("disks", &format!("{}-0", T + 100), Some((first.as_bytes(), "unknown"))).unwrap();
         assert_eq!(stage.says(), [format!("a - 2 {second}"), format!("b - 5 {T}")]);
     }
 
     #[test]
     fn when_nothing_comes_our_own_door_is_asked_first() {
         let stage = stage();
-        stage.sends_in(None, T, &format!("load,node=a cpu=1 {T}"));
+        stage.sends_in("unknown", T, &format!("load,node=a cpu=1 {T}"));
         stage.at(T + RHYTHM.oldest() + 1);
         assert_eq!(stage.says(), [format!("a - 1 {T}")], "the door is open, so its age says it");
         drop(stage.journal);
         assert!(stage.source.ask(Duration::ZERO).is_ok(), "it was late before the door closed");
         // And here the door closes in time.
         let stage = self::stage();
-        stage.sends_in(None, T, &format!("load,node=a cpu=1 {T}"));
+        stage.sends_in("unknown", T, &format!("load,node=a cpu=1 {T}"));
         drop(stage.journal);
         stage.clock.set(T + RHYTHM.oldest() + 1);
         assert_eq!(stage.source.ask(Duration::ZERO), Err(Failure::DoorClosed));
@@ -403,11 +403,11 @@ mod tests {
     #[test]
     fn what_is_packed_is_told_and_not_taken_for_silence() {
         let stage = stage();
-        stage.sends_in(None, T, &format!("load,node=a cpu=1 {T}"));
+        stage.sends_in("unknown", T, &format!("load,node=a cpu=1 {T}"));
         stage.at(T + 300_000);
         stage.journal.copy("disks", &format!("{}-1", T + 300_000), None).unwrap();
         assert_eq!(stage.has_no_answer(), Failure::Packed);
-        stage.sends_in(None, T + 600_000, "load,node=a cpu=4");
+        stage.sends_in("unknown", T + 600_000, "load,node=a cpu=4");
         assert_eq!(stage.says(), [format!("a - 4 {}", T + 600_000)]);
     }
 

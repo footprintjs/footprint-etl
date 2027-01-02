@@ -1,18 +1,24 @@
 //! In which unit the times of the lines are. The address says it, and the database goes by that. So do we: a script that sends
 //! seconds and calls them billionths puts its numbers into 1970, and that has to be seen.
 
-crate::reasons::list! {
-    /// The words for it are a part of the names of our copies.
-    Unit {
-        Billionths = "ns", "billionths of a second";
-        Millionths = "us", "millionths of a second";
-        Thousandths = "ms", "thousandths of a second";
-        Seconds = "s", "seconds";
-        Minutes = "m", "minutes";
-        Hours = "h", "hours";
-    }
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Unit {
+    Billionths,
+    Millionths,
+    Thousandths,
+    Seconds,
+    Minutes,
+    Hours,
 }
+/// The words for it are a part of the names of our copies.
+const WORDS: [(Unit, &str); 6] = [(Unit::Billionths, "ns"), (Unit::Millionths, "us"), (Unit::Thousandths, "ms"), (Unit::Seconds, "s"), (Unit::Minutes, "m"), (Unit::Hours, "h")];
 impl Unit {
+    pub fn word(self) -> &'static str {
+        WORDS.iter().find(|(unit, _)| *unit == self).map_or("", |(_, word)| word)
+    }
+    pub fn from_word(word: &str) -> Option<Self> {
+        WORDS.iter().find(|(_, known)| *known == word).map(|(unit, _)| *unit)
+    }
     /// `target`: the address in a request. Without a word about it, it is billionths. Nothing: a word that we do not know, or the third
     /// way of InfluxDB, which goes by the length of the number. So do we then.
     pub fn of(target: &str) -> Option<Self> {

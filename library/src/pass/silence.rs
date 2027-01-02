@@ -90,13 +90,13 @@ mod tests {
     impl Stage {
         /// The door is open from then until then, with this script.
         fn opens(&self, from: i64, until: i64) -> Journal {
-            let journal = Journal::open(&self.0.path("p"), 1000, &[("disks".into(), Rhythm(10_000))]).unwrap();
+            let journal = Journal::open(&self.0.path("p"), 1000, &[("disks".into(), Rhythm::every(10_000))]).unwrap();
             journal.begin(from);
             (from..until).step_by(4_000).chain([until]).for_each(|now| journal.tend(now, now == until));
             journal
         }
         fn at(&self, now: i64) -> AtTheDoor {
-            AtTheDoor { folder: self.0.path("p"), script: "disks".into(), rhythm: Rhythm(10_000), time: StandsStill::at(now) }
+            AtTheDoor { folder: self.0.path("p"), script: "disks".into(), rhythm: Rhythm::every(10_000), time: StandsStill::at(now) }
         }
     }
 

@@ -1,16 +1,9 @@
 //! From a text to a whole number, without any detour that rounds.
 
 /// `1.25` with two decimals is 125. What has more decimals is rounded, and half a step goes away
-/// from zero. The endings `i` and `u` of InfluxDB are allowed, and yes and no are 1 and 0.
+/// from zero. How somebody writes yes and no, or a whole number, is the business of whoever reads their text.
 /// Everything else is no number: an empty text, a text in quotes, "not a number", or one that is too large.
 pub fn number(text: &str, decimals: u32) -> Option<i64> {
-    match text {
-        "t" | "T" | "true" | "True" | "TRUE" => return number("1", decimals),
-        "f" | "F" | "false" | "False" | "FALSE" => return Some(0),
-        _ => (),
-    }
-    let whole = text.strip_suffix(['i', 'u']);
-    let text = whole.unwrap_or(text);
     let (minus, text) = match text.as_bytes().first()? {
         b'-' => (true, &text[1..]),
         b'+' => (false, &text[1..]),
@@ -21,7 +14,7 @@ pub fn number(text: &str, decimals: u32) -> Option<i64> {
         None => (text, 0),
     };
     let (before, after) = front.split_once('.').unwrap_or((front, ""));
-    if before.len() + after.len() == 0 || whole.is_some() && text.len() != before.len() {
+    if before.len() + after.len() == 0 {
         return None;
     }
     // All digits in a row. The first `keep` of them are the number.
@@ -49,7 +42,7 @@ mod tests {
 
     #[test]
     fn exact_also_when_it_is_large() {
-        assert_eq!(number("9223372036854775807i", 0), Some(i64::MAX));
+        assert_eq!(number("9223372036854775807", 0), Some(i64::MAX));
         assert_eq!(number("-9223372036854775808", 0), Some(i64::MIN));
         assert_eq!(number("9223372036854775808", 0), None);
         assert_eq!(number("9007199254740993", 0), Some(9_007_199_254_740_993));
@@ -69,9 +62,8 @@ mod tests {
     }
 
     #[test]
-    fn yes_and_no_are_numbers_and_an_empty_text_is_none() {
-        assert_eq!((number("true", 2), number("F", 0)), (Some(100), Some(0)));
-        for text in ["", "-", "i", ".", "e5", "1e", "\"5\"", "NaN", "inf", "-inf", "0x10", "1,5", "1 ", "1.5i", "1e2i", "--1", "1_000", "٣"] {
+    fn what_is_no_number_is_none() {
+        for text in ["", "-", "true", "F", "5i", ".", "e5", "1e", "\"5\"", "NaN", "inf", "-inf", "0x10", "1,5", "1 ", "--1", "1_000", "٣"] {
             assert_eq!(number(text, 0), None, "{text:?}");
         }
     }

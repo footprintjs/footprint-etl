@@ -142,6 +142,9 @@ before](#what-you-should-know-before) first: while this does not run, that scrip
    "scripts": [{"name": "disks", "every_s": 300}, {"name": "clients", "every_s": 60}]
    ```
 
+   A script is late after two of its rounds and a minute. When you want to hear it earlier or later, write it beside the script, in seconds:
+   `"late_after_s": 900`. It has to be more than `every_s`. (This is newer than 0.1.1. That version refuses the word.)
+
 **Going back:** write the old address into the settings of the script again. That is all. Nothing in your database has to be repaired.
 **To take it away:** first all old addresses, then end `up` (or take the service away, as its file says), and delete the two folders: the one
 of the program and `etl`.
@@ -184,8 +187,8 @@ names the program where it is now, so put its folder into its final place first.
 - When the disk is full, your database still gets everything, and our facts keep the last number with its own time until the script would be
   late. Only then they say that we could not write anything down.
 - The login of the script goes through us to your database. We never write it down and never show it. The copies of the lines are files that
-  only your user can read, and they go after an hour (`keep_s`). Of each script the newest one stays, and as long as it needs for two
-  rounds and a little more, all of them. Nobody keeps more than 10,000 copies or 256 MB of one script. When more than that comes at once,
+  only your user can read, and they go after an hour (`keep_s`). Of each script the newest one stays, and until the
+  script would be late, all of them. Nobody keeps more than 10,000 copies or 256 MB of one script. When more than that comes at once,
   your database gets all of it, and our facts say "more came at once than we keep of it".
 - The live screen shows the names of your systems and their numbers to everybody who is logged in on this computer. Nobody can change
   anything with it. Without `"show"` in the settings there is none.

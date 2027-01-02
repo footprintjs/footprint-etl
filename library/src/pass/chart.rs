@@ -10,7 +10,6 @@ use super::journal::{Begun, Done, Entry, Journal};
 use super::onward::{NoReply, Onward};
 use super::places::Place;
 use super::took::Took;
-use super::unit::Unit;
 use crate::steps::step;
 use crate::time::Time;
 use footprint_rs::{Flow, Key, Operator, Options, Predicate, Result, Retention, Rule, Scope};
@@ -27,8 +26,8 @@ pub(super) struct Counter {
     pub request: Request,
     /// The path without the name of the script.
     pub target: String,
-    /// Nothing: it does not want to save anything, so there is nothing to note.
-    pub begun: Option<Begun>,
+    /// And the word of the database for its times. Nothing: it does not want to save anything, so there is nothing to note.
+    pub begun: Option<(Begun, &'static str)>,
     pub script: TcpStream,
     pub place: Place,
     now: Mutex<Now>,
@@ -43,7 +42,7 @@ struct Now {
 /// The copy waits so long for the answer of the database, in thousandths of a second.
 const FIRST: i64 = 1000;
 impl Counter {
-    pub fn new(ports: (Arc<Journal>, Arc<Onward>, Arc<dyn Time>), request: Request, target: String, begun: Option<Begun>, script: TcpStream, place: Place) -> Self {
+    pub fn new(ports: (Arc<Journal>, Arc<Onward>, Arc<dyn Time>), request: Request, target: String, begun: Option<(Begun, &'static str)>, script: TcpStream, place: Place) -> Self {
         let (journal, onward, time) = ports;
         Self { journal, onward, time, request, target, begun, script, place, now: Mutex::default() }
     }
@@ -55,10 +54,12 @@ impl Counter {
         if let Some(copy) = self.now().copy {
             return copy;
         }
-        let body = self.begun.as_ref().and_then(|begun| begun.lines).map(|_| (&*self.request.body, Unit::of(&self.target)));
         let kept = match &self.begun {
-            None | Some(Begun { from: None, .. } | Begun { lines: Some(0), .. }) => false,
-            Some(Begun { id, from: Some(from), .. }) => self.journal.copy(from, id, body).is_ok() && body.is_some(),
+            None | Some((Begun { from: None, .. } | Begun { lines: Some(0), .. }, _)) => false,
+            Some((Begun { id, from: Some(from), lines, .. }, times)) => {
+                let body = lines.map(|_| (&*self.request.body, *times));
+                self.journal.copy(from, id, body).is_ok() && body.is_some()
+            }
         };
         self.now().copy = Some(kept);
         kept
@@ -91,7 +92,7 @@ pub(super) fn options(counter: Arc<Counter>) -> Options {
 
 fn begins(s: &mut Scope<'_>) -> Result<()> {
     let counter = counter(s)?;
-    if let Some(begun) = &counter.begun {
+    if let Some((begun, _)) = &counter.begun {
         s.put(LINES, begun.lines.unwrap_or(0))?;
         // Without a note it goes on all the same.
         let _ = counter.journal.note(&Entry::Begun(begun.clone()));
@@ -156,16 +157,14 @@ fn copy(s: &mut Scope<'_>) -> Result<()> {
 
 fn ended(s: &mut Scope<'_>) -> Result<()> {
     let counter = counter(s)?;
-    let Some(begun) = counter.begun.clone() else { return Ok(()) };
+    let Some((begun, _)) = counter.begun.clone() else { return Ok(()) };
     let now = counter.now();
     let (took, code) = now.came.as_ref().map_or((Took::NotSent, None), word);
     let _ = counter.journal.note(&Entry::Done(Done { begun, took, code, ms: now.ms, copy: now.copy == Some(true) }));
     Ok(())
 }
 
-/// How many lines want to be saved. Nothing: nobody can see that from outside.
-pub(super) fn lines(request: &Request) -> Option<usize> {
-    let is_plain = header(&request.headers, "content-encoding").is_none_or(|how| how.eq_ignore_ascii_case(b"identity"));
-    let is_line = |line: &&[u8]| !matches!(line.trim_ascii_start().first(), None | Some(b'#'));
-    is_plain.then(|| request.body.split(|b| *b == b'\n').filter(is_line).count())
+/// Then nobody can see its lines from outside.
+pub(super) fn is_packed(request: &Request) -> bool {
+    header(&request.headers, "content-encoding").is_some_and(|how| !how.eq_ignore_ascii_case(b"identity"))
 }

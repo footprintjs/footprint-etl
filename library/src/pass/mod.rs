@@ -19,7 +19,6 @@ pub(crate) mod stage;
 #[cfg(test)]
 mod tests;
 mod took;
-mod unit;
 pub use chart::pass;
 pub use http::{Bad, Length, Reply, Request, header, is_from_a_page, is_this_computer, read};
 pub use journal::{Begun, Done, Entry, Copy, Journal, Notes, copies, copies_of};
@@ -29,16 +28,17 @@ pub use opening::{Is, Opened};
 pub use rounds::{Rhythm, Round, Rounds};
 pub use silence::AtTheDoor;
 pub use took::Took;
-pub use unit::Unit;
 
+use crate::database::Database;
 use crate::time::Time;
-use chart::{Counter, lines, options};
+use chart::{Counter, is_packed, options};
 use places::{Place, Places};
 use footprint_rs::{Flow, Run};
 use std::borrow::Cow;
 use std::cell::Cell;
 use std::io::{BufReader, ErrorKind, Read};
 use std::net::{IpAddr, Shutdown, SocketAddr, TcpListener, TcpStream};
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
@@ -50,6 +50,8 @@ pub struct Door {
     pub scripts: Vec<String>,
     /// One request may not be longer.
     pub most_bytes: usize,
+    /// What kind of database it is. It only says what is a saving and how many lines are in it: whatever it says, all goes on as it came.
+    pub database: Arc<dyn Database>,
     pub journal: Arc<Journal>,
     pub onward: Arc<Onward>,
     pub time: Arc<dyn Time>,
@@ -126,13 +128,11 @@ impl Door {
         let (from, target) = whose(&request.target);
         let from = from.filter(|name| self.scripts.iter().any(|known| known == name)).map(Into::into);
         let target = target.into_owned();
-        let path = target.split('?').next().unwrap_or_default();
-        // The ways of InfluxDB 1, 2 and 3.
-        let saves = request.method == "POST" && ["/write", "/api/v2/write", "/api/v3/write_lp"].iter().any(|way| path.ends_with(way));
+        let times = quietly(|| self.database.saves(&request.method, &target)).flatten();
         let begun = |lines, bytes| {
             static NEXT: AtomicU64 = AtomicU64::new(0);
             let at = self.time.clocks().wall;
-            saves.then(|| Begun { id: format!("{at}-{}", NEXT.fetch_add(1, Ordering::Relaxed)), from, at, lines, bytes })
+            times.map(|_| Begun { id: format!("{at}-{}", NEXT.fetch_add(1, Ordering::Relaxed)), from, at, lines, bytes })
         };
         request.body = match http::body(&mut reader, &request, length, self.most_bytes, &script) {
             Ok(body) => body,
@@ -144,7 +144,8 @@ impl Door {
                 return refuse(&script, bad.code(), NOT_PASSED_ON);
             }
         };
-        let begun = begun(lines(&request), request.body.len());
+        let lines = times.filter(|_| !is_packed(&request)).and_then(|_| quietly(|| self.database.count(&request.body)));
+        let begun = begun(lines, request.body.len()).zip(times);
         let counter = Arc::new(Counter::new((self.journal.clone(), self.onward.clone(), self.time.clone()), request, target, begun, script, place));
         let run = chart.run_with(options(counter));
         if let (Ok(run), Some(record)) = (run, &self.record)
@@ -153,6 +154,10 @@ impl Door {
             record(&run);
         }
     }
+}
+/// An adapter that breaks costs us a fact. What the script wants to save still goes on.
+fn quietly<T>(ask: impl FnOnce() -> T) -> Option<T> {
+    catch_unwind(AssertUnwindSafe(ask)).ok()
 }
 /// Our folder is kept in order beside all of this, so that nobody at the door has to wait for a slow disk. It ends with this.
 struct Tidies {

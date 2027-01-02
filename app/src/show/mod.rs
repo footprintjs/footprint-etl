@@ -1,6 +1,7 @@
 //! The live screen: one page, only for this computer, and only to look at. It reads what the other programs have written down. So it
 //! can never hold them up, and when it breaks, nobody misses a line.
 mod state;
+use crate::Kit;
 use crate::screen::begin_the_loop;
 use crate::settings::App;
 use footprint_etl::door::system;
@@ -15,18 +16,19 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 const PAGE: &str = concat!(
-    "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>footprint-etl</title>\n<style>\n",
+    "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>THIS-APP</title>\n<style>\n",
     include_str!("page/screen.css"), "</style>\n</head>\n<body>\n", include_str!("page/body.html"), "<script>\n", include_str!("page/says.js"), include_str!("page/screen.js"), "</script>\n</body>\n</html>\n"
 );
 /// So many at the same time. A browser opens a few in advance and says nothing on them.
 const MOST_AT_ONCE: usize = 32;
 const SILENCE: Duration = Duration::from_secs(5);
 
-pub fn show(app: &App) -> Result<(), String> {
+pub fn show(kit: &Kit, app: &App) -> Result<(), String> {
     let listener = listen(app.show.as_ref().ok_or("there is no \"show\" in the settings")?)?;
     let at = listener.local_addr().map_err(|e| e.kind().to_string())?;
     listener.set_nonblocking(true).map_err(|e| e.kind().to_string())?;
-    let (stop, state, busy) = (system::listen_for_the_end(), Mutex::new(State::new(app)), AtomicUsize::new(0));
+    let (stop, state, busy) = (system::listen_for_the_end(), Mutex::new(State::new(kit.name, app)), AtomicUsize::new(0));
+    let page = PAGE.replace("THIS-APP", kit.name);
     let lines = begin_the_loop();
     lines.say(format_args!("The live screen is at http://{at}"));
     std::thread::scope(|threads| {
@@ -36,10 +38,10 @@ pub fn show(app: &App) -> Result<(), String> {
                 continue;
             };
             busy.fetch_add(1, Ordering::AcqRel);
-            let (state, busy) = (&state, &busy);
+            let (state, busy, page) = (&state, &busy, page.as_str());
             let one = std::thread::Builder::new().spawn_scoped(threads, move || {
                 // One question that breaks is only this one.
-                let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| answer(&stream, at, state)));
+                let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| answer(&stream, at, page, state)));
                 busy.fetch_sub(1, Ordering::AcqRel);
             });
             if one.is_err() {
@@ -51,7 +53,7 @@ pub fn show(app: &App) -> Result<(), String> {
     Ok(())
 }
 
-fn answer(stream: &TcpStream, at: SocketAddr, state: &Mutex<State>) {
+fn answer(stream: &TcpStream, at: SocketAddr, text: &str, state: &Mutex<State>) {
     let is_ready = stream.set_nonblocking(false).and_then(|()| stream.set_read_timeout(Some(SILENCE))).and_then(|()| stream.set_write_timeout(Some(SILENCE)));
     if is_ready.is_err() {
         return;
@@ -66,7 +68,7 @@ fn answer(stream: &TcpStream, at: SocketAddr, state: &Mutex<State>) {
             let state = || state.lock().unwrap_or_else(|e| e.into_inner());
             let (path, rest) = request.target.split_once('?').unwrap_or((&request.target, ""));
             match path {
-                "/" => page(),
+                "/" => page(text),
                 "/now" => data(&state().now()),
                 "/source" => rest.parse().ok().and_then(|n| state().source(n)).map_or_else(|| Reply::plain(404, "no such source\n"), |found| data(&found)),
                 "/legend" => data(&legend()),
@@ -85,8 +87,8 @@ fn legend() -> serde_json::Value {
     legend["calm"] = json!(calm);
     legend
 }
-fn page() -> Reply {
-    let mut reply = Reply::plain(200, PAGE);
+fn page(text: &str) -> Reply {
+    let mut reply = Reply::plain(200, text);
     reply.headers = vec![("Content-Type".into(), b"text/html; charset=utf-8".to_vec())];
     reply
 }

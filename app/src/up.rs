@@ -1,5 +1,6 @@
 //! Everything at once: the door, the looks and the screen. Each is a program of its own, so when one of them breaks, the others go
 //! on, and it is started again.
+use crate::Kit;
 use crate::screen::begin_the_loop;
 use crate::settings;
 use std::io::Read;
@@ -23,12 +24,12 @@ struct One {
     next: Instant,
 }
 
-pub fn up(settings: &Path) -> Result<(), String> {
-    let wanted = settings::wanted(settings)?;
+pub fn up(kit: &Kit, settings: &Path) -> Result<(), String> {
+    let wanted = settings::wanted(kit, settings)?;
     let own = std::env::current_exe().map_err(|e| format!("our own program is not found: {}", e.kind()))?;
     let stop = footprint_etl::door::system::listen_for_the_end();
     let lines = begin_the_loop();
-    if let Err(why) = settings::read(settings) {
+    if let Err(why) = settings::read(kit, settings) {
         lines.say(format_args!("{why}\nUntil this is repaired there are no facts and no page. The door does not need it."));
     }
     // The door first. All the rest can wait.

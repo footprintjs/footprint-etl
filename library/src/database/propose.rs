@@ -1,5 +1,5 @@
 //! What could the settings for these lines be? Somebody who knows the systems looks it over. That is easier than writing it.
-use super::influx::{Parts, plain};
+use super::Database;
 use crate::ask::number;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -29,21 +29,23 @@ struct Seen {
     fields: BTreeMap<String, Option<u32>>,
 }
 
-/// `texts`: what one script has sent, in as many pieces as you like.
-pub fn propose<'a>(texts: impl IntoIterator<Item = &'a [u8]>) -> Vec<Proposal> {
+/// `texts`: what one script has sent to this database, in as many pieces as you like.
+pub fn propose<'a>(database: &dyn Database, texts: impl IntoIterator<Item = &'a [u8]>) -> Vec<Proposal> {
     let mut all: BTreeMap<String, Seen> = BTreeMap::new();
-    for line in texts.into_iter().flat_map(|text| text.split(|byte| *byte == b'\n')) {
-        let line = std::str::from_utf8(line).unwrap_or("").trim_start_matches('\u{feff}').trim();
-        let Some(parts) = Some(line).filter(|line| !line.starts_with('#')).and_then(Parts::read).filter(Parts::is_whole) else { continue };
-        let seen = all.entry(plain(parts.name).into()).or_default();
-        let mut labels: Vec<_> = parts.labels.iter().map(|(label, value)| (plain(label).into_owned(), plain(value).into_owned())).collect();
-        labels.sort();
-        seen.series.insert(labels);
-        for (field, text) in &parts.fields {
-            let now = number(text, 0).map(|_| decimals(text));
-            let before = seen.fields.entry(plain(field).into()).or_insert(now);
-            *before = before.zip(now).map(|(before, now)| before.max(now));
-        }
+    for text in texts {
+        // A text of which nothing can be read says nothing about the others.
+        let _ = database.read(text, None, &mut |row| {
+            let Some(row) = row.filter(|row| row.is_whole) else { return };
+            let seen = all.entry(row.name.into_owned()).or_default();
+            let mut labels: Vec<_> = row.labels.into_iter().map(|(label, value)| (label.into_owned(), value.into_owned())).collect();
+            labels.sort();
+            seen.series.insert(labels);
+            for (field, value) in row.fields {
+                let now = value.number.filter(|text| number(text, 0).is_some()).map(|text| decimals(&text));
+                let before = seen.fields.entry(field.into_owned()).or_insert(now);
+                *before = before.zip(now).map(|(before, now)| before.max(now));
+            }
+        });
     }
     all.into_iter().map(|(line, seen)| {
         let thing_from = names(&seen.series);
@@ -99,7 +101,7 @@ mod tests {
 
     fn of(text: &str) -> Vec<(String, String, String, String, usize)> {
         let fields = |p: &Proposal| p.fields.iter().map(|(name, decimals)| format!("{name}:{decimals}")).collect::<Vec<_>>().join(",");
-        propose([text.as_bytes()]).iter().map(|p| (p.line.clone(), p.thing_from.join(","), fields(p), p.texts.join(","), p.things)).collect()
+        propose(&crate::adapters::Influx, [text.as_bytes()]).iter().map(|p| (p.line.clone(), p.thing_from.join(","), fields(p), p.texts.join(","), p.things)).collect()
     }
     fn one(line: &str, names: &str, fields: &str, texts: &str, things: usize) -> (String, String, String, String, usize) {
         (line.into(), names.into(), fields.into(), texts.into(), things)

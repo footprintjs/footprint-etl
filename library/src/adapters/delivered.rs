@@ -84,7 +84,7 @@ mod tests {
         clock: Arc<StandsStill>,
         source: Delivered,
     }
-    const RHYTHM: Rhythm = Rhythm(300_000);
+    const RHYTHM: Rhythm = Rhythm::every(300_000);
     type Says = (Option<Kind>, Vec<Field>, Stamp);
     impl Stage {
         fn new() -> Self {

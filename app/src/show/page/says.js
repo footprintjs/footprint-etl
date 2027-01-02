@@ -124,7 +124,7 @@ function troubles() {
   const explained = now.sources.flatMap((source) => source.troubles.map((t) => ({ source, n: t.n, cause: causeOf(source, t) }))).filter((t) => t.cause);
   const missingFrom = (scripts) => sum(explained.filter((t) => t.source.script && scripts.includes(t.cause)));
   const because = (n) => n ? `. ${count(n, 'thing is', 'things are')} missing in our facts because of it` : '';
-  if (hanging()) add('Your InfluxDB', `${hanging()}. The scripts wait for it, as they would without us${because(missingFrom(now.scripts.filter(hangs)))}`);
+  if (hanging()) add(`Your ${now.door.title}`, `${hanging()}. The scripts wait for it, as they would without us${because(missingFrom(now.scripts.filter(hangs)))}`);
   for (const script of now.scripts.filter(isBad)) {
     // When nothing can be written down, nobody knows whether it came.
     if (isSilent(script) && now.sources.some((s) => s.database_for === script.name && atTheDoor(s))) continue;

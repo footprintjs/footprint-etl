@@ -14,6 +14,7 @@ pub fn open(pass: &Passing, stop: &dyn Fn() -> bool) -> Result<(), String> {
     let door = Arc::new(Door {
         scripts: pass.scripts.iter().map(|(name, _)| name.clone()).collect(),
         most_bytes: pass.most_bytes,
+        database: pass.kind.clone(),
         journal: Arc::new(Journal::open(&pass.folder, pass.keep, &pass.scripts)?),
         onward: Arc::new(pass.onward()?),
         time: Arc::new(RealTime::default()),

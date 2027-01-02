@@ -46,6 +46,7 @@ function drawWay() {
   const says = { door: doorSays(), base: baseSays() };
   for (const id of ['door', 'base']) { $(id).classList.toggle('bad', says[id].bad); $(`${id}-says`).textContent = says[id].text; }
   $('door-at').textContent = `${door.listen}${door.strangers ? `. ${count(door.strangers, 'sending', 'sendings')} without one of these names` : ''}`;
+  $('base-name').textContent = `Your ${door.title}`;
   $('base-at').textContent = door.database;
 }
 function drawCollector(before) {
@@ -69,7 +70,7 @@ function drawTroubles() {
   $('troubles').hidden = list.length === 0;
   $('all').textContent = all;
   $('all').classList.toggle('bad', n > 0);
-  document.title = `${n ? `(${n}) ` : ''}footprint-etl`;
+  document.title = `${n ? `(${n}) ` : ''}${now.app}`;
 }
 
 // ---------- the ways between the boxes, and what travels on them ----------

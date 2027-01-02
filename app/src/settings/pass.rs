@@ -1,6 +1,8 @@
 //! The settings of the door between somebody's own scripts and their database.
 use super::OneProgram;
+use crate::Kit;
 use footprint_etl::adapters::Program;
+use footprint_etl::database::Database;
 use footprint_etl::pass::{AtTheDoor, Onward, Rhythm, is_script, is_this_computer};
 use footprint_etl::time::RealTime;
 use serde::Deserialize;
@@ -15,6 +17,8 @@ pub struct OnePass {
     listen: String,
     /// Where the database is, as it stood in the settings of the scripts until now. Without a login: each script says its own.
     database: String,
+    /// Which kind of database it is, by the word of its adapter. Nothing: the first one that the app knows.
+    kind: Option<String>,
     /// Whom to believe that it is the right database, when this computer does not know it.
     certificate: Option<PathBuf>,
     /// Our own notes and copies.
@@ -38,6 +42,8 @@ struct OneScript {
     name: String,
     /// How often its own timer starts it.
     every_s: i64,
+    /// So long after its last lines it is late. Nothing: two rounds and a little more.
+    late_after_s: Option<i64>,
 }
 /// In seconds. Whoever means more has written something else.
 const A_YEAR: i64 = 366 * 86_400;
@@ -57,6 +63,7 @@ fn sixty_four() -> usize {
 pub struct Passing {
     pub listen: String,
     pub database: String,
+    pub kind: Arc<dyn Database>,
     certificate: Option<PathBuf>,
     pub folder: PathBuf,
     pub scripts: Vec<(String, Rhythm)>,
@@ -66,10 +73,10 @@ pub struct Passing {
     curl: Program,
 }
 impl OnePass {
-    pub fn ready(self, folder: &Path) -> Result<Passing, String> {
+    pub fn ready(self, kit: &Kit, folder: &Path) -> Result<Passing, String> {
         let say = |why: &str| format!("in \"pass\": {why}");
         let mut scripts: Vec<(String, Rhythm)> = vec![];
-        for OneScript { name, every_s } in self.scripts {
+        for OneScript { name, every_s, late_after_s } in self.scripts {
             if !is_script(&name) {
                 return Err(say("the name of a script can have letters, digits, points and lines, and it stands in an address"));
             }
@@ -79,7 +86,11 @@ impl OnePass {
             if !(1..=A_YEAR).contains(&every_s) {
                 return Err(say(&format!("the script {name:?} needs the seconds between two of its starts, and at most a year")));
             }
-            scripts.push((name, Rhythm(every_s * 1000)));
+            if late_after_s.is_some_and(|late| !(every_s + 1..=3 * A_YEAR).contains(&late)) {
+                return Err(say(&format!("the script {name:?} can only be late after more seconds than there are between two of its starts, and at most three years")));
+            }
+            let rhythm = Rhythm::every(every_s * 1000);
+            scripts.push((name, late_after_s.map_or(rhythm, |late| rhythm.late_after(late * 1000))));
         }
         let curl = match self.curl {
             Some(program) => program.ready(folder)?,
@@ -88,6 +99,7 @@ impl OnePass {
         let passing = Passing {
             listen: self.listen,
             database: self.database,
+            kind: kit.database(self.kind.as_deref()).map_err(|why| say(&why))?.clone(),
             certificate: self.certificate.map(|path| folder.join(path)),
             folder: folder.join(self.folder),
             scripts,
@@ -97,9 +109,7 @@ impl OnePass {
             curl,
         };
         passing.onward().map_err(|why| say(&why))?;
-        if ["/write", "/query"].iter().any(|end| passing.database.trim_end_matches('/').ends_with(end)) {
-            return Err(say("the address of the database ends before \"/write\" or \"/api/v2/write\". The script adds that itself"));
-        }
+        passing.kind.check(&passing.database).map_err(|why| say(&why))?;
         if passing.is_its_own_database() {
             return Err(say("the database has our own address. It needs the one that stood in the scripts until now"));
         }
@@ -136,14 +146,16 @@ mod tests {
     fn with(change: impl FnOnce(&mut Value)) -> Result<Passing, String> {
         let mut pass = json!({"listen": "127.0.0.1:1", "database": "https://db.example:8086/influx", "scripts": [{"name": "disks", "every_s": 300}]});
         change(&mut pass);
-        serde_json::from_value::<OnePass>(pass).map_err(|e| e.to_string())?.ready(Path::new("/f"))
+        serde_json::from_value::<OnePass>(pass).map_err(|e| e.to_string())?.ready(&Kit::default(), Path::new("/f"))
     }
 
     #[test]
     fn the_address_for_a_script_and_the_one_of_the_database() {
         let Ok(pass) = with(|_| ()) else { panic!("refused") };
         assert_eq!((pass.address("disks"), pass.database.clone()), ("http://127.0.0.1:1/from/disks".into(), "https://db.example:8086/influx".into()));
-        assert_eq!((pass.folder.as_path(), pass.rhythm("disks"), pass.rhythm("x")), (Path::new("/f/pass"), Some(Rhythm(300_000)), None));
+        assert_eq!((pass.folder.as_path(), pass.rhythm("disks"), pass.rhythm("x")), (Path::new("/f/pass"), Some(Rhythm::every(300_000)), None));
+        let Ok(pass) = with(|pass| (pass["kind"], pass["scripts"][0]["late_after_s"]) = (json!("influxdb"), json!(900))) else { panic!("refused") };
+        assert_eq!(pass.rhythm("disks").map(Rhythm::oldest), Some(900_000));
     }
 
     #[test]
@@ -153,6 +165,7 @@ mod tests {
             ("database", json!("me:secret@db")), ("database", json!("https://me:secret@db.example:8086/influx")), ("database", json!("http://localhost:1/x")), ("database", json!("http://db:8086/api/v2/write")), ("database", json!("http://db:8086/write/")), ("limit_s", json!(0)), ("keep_s", json!(0)), ("most_mb", json!(0)),
             ("scripts", json!([{"name": "a/b", "every_s": 1}])), ("scripts", json!([{"name": "a", "every_s": 0}])), ("scripts", json!([{"name": "a", "every_s": 9_223_372_036_854_775_807_i64}])),
             ("scripts", json!([{"name": "a", "every_s": 1}, {"name": "a", "every_s": 1}])), ("curl", json!({"command": []})),
+            ("kind", json!("paper")), ("scripts", json!([{"name": "a", "every_s": 300, "late_after_s": 300}])),
         ] {
             let why = why(name, value);
             assert!(!why.is_empty() && !why.contains("secret"), "{name}: {why:?}");

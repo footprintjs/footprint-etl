@@ -22,6 +22,7 @@ const FRESH: Duration = Duration::from_millis(500);
 const WAKES: Duration = Duration::from_secs(5);
 
 pub struct State<'a> {
+    name: &'a str,
     app: &'a App,
     time: RealTime,
     notes: Option<Notes>,
@@ -33,9 +34,10 @@ pub struct State<'a> {
     last: Option<(Instant, Value)>,
 }
 impl<'a> State<'a> {
-    pub fn new(app: &'a App) -> Self {
+    pub fn new(name: &'a str, app: &'a App) -> Self {
         let scripts = app.pass.iter().flat_map(|pass| &pass.scripts);
         Self {
+            name,
             app,
             time: RealTime::default(),
             notes: app.pass.as_ref().map(|pass| Notes::of(&pass.folder)),
@@ -70,9 +72,10 @@ impl<'a> State<'a> {
         let health = Health::of(&beside(&self.app.book, ".notes"), || self.time.clocks());
         let look = LastLook::of(&beside(&self.app.book, ".notes")).unwrap_or_default();
         let value = json!({
+            "app": self.name,
             "now": clocks.wall,
             "pace_s": self.app.settings.pace,
-            "door": pass.map(|pass| json!({"open": is == Is::Open, "hidden": matches!(is, Is::Hidden(_)), "no_sign": no_sign, "cannot_write": cannot_write, "listen": pass.listen, "database": pass.database, "strangers": self.strangers})),
+            "door": pass.map(|pass| json!({"open": is == Is::Open, "hidden": matches!(is, Is::Hidden(_)), "no_sign": no_sign, "cannot_write": cannot_write, "listen": pass.listen, "database": pass.database, "title": pass.kind.title(), "strangers": self.strangers})),
             "scripts": self.scripts.iter().map(|(name, rhythm, rounds)| script(name, *rhythm, rounds, &waits(name), door.as_ref().map(|door| (door, no_sign)), look.at, clocks.wall)).collect::<Vec<_>>(),
             "collector": health.map_or_else(|error| json!({"unreadable": error.kind().to_string()}), |health| json!(health)),
             "troubles": look.troubles.values().map(Vec::len).sum::<usize>(),
@@ -169,7 +172,7 @@ fn was_due(rhythm: Rhythm, rounds: &Rounds, is_new: &dyn Fn(&Round) -> bool) -> 
     // Those that were before the oldest one may only be forgotten.
     let known = before.or(rounds.all.front().filter(|_| rounds.all.len() >= ROUNDS))?;
     let came = known.passes.iter().map(|done| done.begun.at).max().unwrap_or(known.from);
-    Some(came + rhythm.0 - rhythm.0 / 10)
+    Some(came + rhythm.every - rhythm.every / 10)
 }
 /// The database let its last round wait for so long that the numbers in it can be too old by now. Its next round brings new ones.
 fn is_held(rhythm: Rhythm, rounds: &Rounds) -> bool {
@@ -203,7 +206,7 @@ fn script(name: &str, rhythm: Rhythm, rounds: &Rounds, waits: &[i64], door: Opti
         Some(_) => "fine",
     };
     json!({
-        "name": name, "every_s": rhythm.0 / 1000, "late_after_s": rhythm.oldest() / 1000, "state": state, "is_back": state == "fine" && is_back(rhythm, rounds, &is_new), "is_held": is_held(rhythm, rounds), "was_due": was_due(rhythm, rounds, &is_new),
+        "name": name, "every_s": rhythm.every / 1000, "late_after_s": rhythm.oldest() / 1000, "state": state, "is_back": state == "fine" && is_back(rhythm, rounds, &is_new), "is_held": is_held(rhythm, rounds), "was_due": was_due(rhythm, rounds, &is_new),
         "waits": waits.len(), "waits_s": oldest.map(|ms| ms.max(0) / 1000),
         "silent_s": silent.map(|ms| ms.max(0) / 1000),
         "rounds": rounds.all.iter().map(round).collect::<Vec<_>>(),
@@ -225,7 +228,7 @@ mod tests {
     use super::*;
     use footprint_etl::pass::{Begun, Journal, Took};
 
-    const RHYTHM: Rhythm = Rhythm(10_000);
+    const RHYTHM: Rhythm = Rhythm::every(10_000);
     /// What is known about a door that was open in these times. The last one is now.
     fn door(name: &str, times: &[(i64, i64)], is_open: bool) -> Opened {
         let folder = std::env::temp_dir().join(format!("footprint-etl-state-{name}-{}", std::process::id()));

@@ -446,7 +446,7 @@ The version of that time: library `8e9c42a0f0f17d74`, program `54420d5359343917`
 
 ## Two layers
 
-`library/` knows no app. The app layer is one settings file: which commands to run, what each number means, its unit, how many
+`library/` knows no app and no database (see "The database: a port, and one adapter for each"). The app layer is one settings file: which commands to run, what each number means, its unit, how many
 tries, how old is too old, who hears what and after how many misses. `world/` is the invented world for the checks, `judge/` the
 independent judge.
 
@@ -624,6 +624,41 @@ the body (trailers) are dropped, in both directions. An answer with a line in it
 script hears nothing. HTTP/1.0 goes on as 1.1. We ourselves say "go on" (100) to a script that asks first.
 A pause of more than 60 seconds in the middle of a request ends the connection. And when the door is killed, its curl can keep the
 connection to the database open until nothing has moved for `limit_s`.
+
+## The database: a port, and one adapter for each
+
+The library does not know which database somebody has. It knows a **port**, `database::Database`, in our own words. What one database
+really says stands in an **adapter**, a folder of its own: `adapters/influx/`. No name and no habit of a database gets past it, and
+a check looks for that in all files of the library.
+
+| The door and the facts ask | The adapter for InfluxDB answers |
+|---|---|
+| Does this request save something? And how are its times meant? | `POST` to `/write`, `/api/v2/write` or `/api/v3/write_lp`, and the unit from `precision=` |
+| How many lines are in it? | all that are neither empty nor a remark |
+| What does this text say, line by line? | name, labels, fields with their numbers, and the time in thousandths of a second |
+| Can this be the address of the database? | not when it ends with `/write` or `/query`, because the script adds that itself |
+| What is it called? | `influxdb` in the settings, and "InfluxDB" on the page |
+
+1. **The port is our shape, and the adapter is theirs.** A line is a `Row`: a name, labels, fields and a time. Which of its labels is the
+   name of a system, which field is which number, and what a word like "timeout" means belongs to the settings (`Format`), and no adapter
+   has to do it again. The same goes for the proposals of `learn`.
+2. **An adapter says what it cannot read.** A line that nobody can use is counted and not passed over, and a line of which only a part
+   can be read is not whole, so none of its numbers counts.
+3. **The word for the times goes with the copy.** It is a part of its file name, and the same adapter reads it later. We only keep it.
+4. **The door stays the same for all.** It sends on every byte as it came, whatever the adapter says. An adapter that is wrong costs
+   us facts, and the database nothing.
+5. **Proof:** the checks have a second, invented database that is different in everything: another address, one JSON text for many
+   lines, times as texts. The door, the looks and `learn` work with it, and nothing in them was changed for that.
+
+What does not fit: a database that is not reached with web requests. The door stands in the way of HTTP. Our own facts stay in SQLite. That
+is our own file, and nobody else has to have it.
+
+**An app of its own.** The program is a library, too: `footprint_etl_app::start(Kit { … })`. The kit has the name of the app, the databases
+that it knows, and the scripts that it knows with their rhythms. So an app for one place is a small program with its own list, and no copy
+of this one.
+
+**When a script is late** can be said for each script (`late_after_s`). Without it, it is after two of its rounds and a minute. For a
+script that runs every few minutes one wants to wait a little longer, and for one that runs every few hours not a whole second round.
 
 ## The live screen
 

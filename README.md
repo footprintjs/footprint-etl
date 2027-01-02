@@ -10,8 +10,9 @@ its calls. **A study, not a product:** everything was tested with invented syste
 There are two ways to use it:
 
 - **It asks your systems itself**, with commands that you name. That is the rest of this page.
-- **Your own scripts go on as they are**, and it stands between them and your InfluxDB. Nothing that reads your database can see a
-  difference, and there is a live screen: [`WITH-INFLUXDB.md`](WITH-INFLUXDB.md).
+- **Your own scripts go on as they are**, and it stands between them and your database. Nothing that reads your database can see a
+  difference, and there is a live screen. InfluxDB is ready: [`WITH-INFLUXDB.md`](WITH-INFLUXDB.md). For another one, see
+  [Another database](#another-database).
 
 ## Try it
 
@@ -76,7 +77,7 @@ the time that was asked for.
 | `connect` | which system in another source belongs to this one, by its name or by the time of a change, and how sure that is |
 | `health` | does it look, does it run at all, did somebody stop it, how long ago was its last sign of life, and what is wrong right now? Ends with 1 when it does not look, so another program can watch it. A sudden end shows at once, also when the next look is hours away |
 | `forget` | delete what is older than a time, by whole hours, and say from when on everything is kept. A time after the last look is refused |
-| `setup`, `up`, `learn`, `addresses`, `service`, `pass`, `show` | for standing between your scripts and your InfluxDB: [`WITH-INFLUXDB.md`](WITH-INFLUXDB.md) |
+| `setup`, `up`, `learn`, `addresses`, `service`, `pass`, `show` | for standing between your scripts and your database: [`WITH-INFLUXDB.md`](WITH-INFLUXDB.md) |
 | `words` | what all the fields and words in the answers and the messages mean, for an LLM or a screen |
 
 ## Change the numbers on the way: the transform
@@ -144,6 +145,18 @@ the number it gives is right, or whether a sum has all its parts. [`DESIGN.md`](
   connections.
 - [`app/`](app) is the command line around it. Everything that makes one app differ from another is one settings file. See
   [`app/example/settings.json`](app/example/settings.json).
+
+### Another database
+
+The library knows no database. What is special about one stands in an adapter behind one interface,
+[`Database`](library/src/database/mod.rs): which request saves something, and what its lines say. InfluxDB is the
+[first adapter](library/src/adapters/influx), and the only one for a real database. It works for databases that scripts reach with web
+requests.
+
+### An app of your own
+
+The command line is a library, too. A small program can give it another name, other databases, and a list of scripts that it knows:
+[`app/examples/own_app`](app/examples/own_app) is one, with an invented database. The checks run it from `setup` to the live screen.
 
 A system is anything that a command can ask. The command prints lines in the format of InfluxDB (`disk,name=one free=812i`), and it may
 say with its last number why it has nothing (`"exit_codes": {"3": "said_refused"}`). Apart from the names of the systems, no text from
