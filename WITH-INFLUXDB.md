@@ -157,7 +157,7 @@ before](#what-you-should-know-before) first: while this does not run, that scrip
    **When you add a second system of the same kind later, look at `"thing_from"` in `etl/sources.json`.** With one array the name of a pool can be
    only `["pool"]`, because nothing else was needed to tell the lines apart. When a second array has pools with the same names, both are one
    thing for us, and you may never hear that one of them is gone. `learn` does not notice this. Write the label in that tells the two
-   apart, `["array", "pool"]`, and give the source a new `"name"`. With the old one the old names would be missed from then on.
+   apart, `["array", "pool"]`, and give the source a new `"name"`. With the old one the old names would be missed from then on. Then start `up` again.
 
    With **InfluxDB 3**, write the unit of the times into the address when your script lets you (`precision=second` or the like). Without it
    InfluxDB 3 guesses the unit from the length of the number. For the address `/api/v3/write_lp` we do the same. For the older ones

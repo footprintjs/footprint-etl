@@ -46,7 +46,7 @@ pub fn perhaps(name: &str, one: &Changing, is_expected: bool) -> String {
     format!("{name:?}: lines that differ only in {labels} never came together. They are taken for different things{so}. If {labels} does not say whom a line is about, but how it is, write \"thing_from\": [{instead}]. That makes {} things, and now there are {}", one.without, one.with)
 }
 pub fn only_some(name: &str, labels: &[String]) -> String {
-    format!("{name:?}: only some of its lines have {}, so that is no part of the name. Lines that differ only in that are one thing, and nobody hears of it when one of them stays away", some(labels))
+    format!("{name:?}: only some of its lines have {}, so that is no part of the name. Lines that differ only in that are one thing, and it can be that nobody hears of it when one of them stays away", some(labels))
 }
 /// Why these lines get more time than the script, and how much. `keep`: so long the copies stay, and nobody can look for longer than that.
 pub fn patience(name: &str, needs: Patience, keep: i64) -> String {
