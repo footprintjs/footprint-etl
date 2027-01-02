@@ -694,18 +694,26 @@ cannot be used.
 
 *Who is who?* The name is made of the fewest labels that tell all apart. Somebody who is two things for us is said to be gone one day, and
 somebody hears of that. But two who are one thing for us would never be missed. And lines cannot prove that two are one: a second system that
-was added just now looks exactly like a label that has changed. So a label is left out only when it says itself that it is a version (`version`,
+was added just now looks exactly like a label that has changed. So a label that tells two apart is left out only when it says itself that it is a version (`version`,
 `firmware` or `revision` is one of its words) and the old ones are gone: each has come more than once and never again since the next one came,
 and by now it has been away for longer than ever before, and for longer than it may be late. Of another label that could be one, `learn` only
 says so, with the line to write for somebody who knows better. It is a guess for a person, and it changes nothing. Of a label that sounds like a
-name (`host`, `pod_name`, `container_id`) it says nothing, only that one of them has stopped coming.
+name (`host`, `pod_name`, `container_id`) it says nothing, only that one of them has stopped coming. It looks for `id` anywhere in the word, so
+it says nothing of `valid` or `idle` either. And a label that only some lines have is no part of the name, and `learn` says what follows from that.
 A label that only sounds like a version (`osversion`) is not left out, but it is never the whole name while there is another label.
 
 About a source that is there `learn` only says what it sees, and it goes by what somebody has said there already: who is `gone`, and after
 how long a number is too old.
 
-What `learn` cannot know:
+What `learn` cannot know, or does not see yet:
 
+- **A system that is added later can become one with an old one.** The name has only what tells those apart who are there when `learn` looks. With
+  one array the label `array` is the same in all lines, so it is no part of the name. When a second array comes that has pools with the same
+  names, each pool of the one is the same thing for us as that of the other. When their numbers are the same, as with `ok=1`, nobody hears of it when
+  one of the arrays is gone. When they differ, somebody hears that two lines did not agree. But when one array is gone after that, the message is
+  "Numbers again". And `learn` does not notice any of it: it says that there is nothing new. So whoever adds a second system of the same kind has to
+  look at `thing_from`.
+- When one single line has no label at all, `learn` leaves out all lines with this name, and says that they have no labels.
 - An event that lasts for days looks like a system, and from one round nobody can know how often a line comes.
 - **What is broken when the looks begin looks as if it had never been there.** So nobody hears of it. `learn` names it when a copy still has
   the number. The same is true for a source that gets a new name.

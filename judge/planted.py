@@ -1226,3 +1226,6 @@ one('propose: what sounds like a version stands in front of the others', 'sort_b
 one('propose: what sounds like a version is a name', '!sounds_like_a_version(label)).count()', '!(if @@ { is_a_version(label) } else { sounds_like_a_version(label) })).count()')
 one('propose: after capitals no word begins', 'signs.peek().is_some_and(', '!@@ && signs.peek().is_some_and(')
 one('propose: what only sounds like a version is left out', 'is_a_version(label)) && things', '(if @@ { sounds_like_a_version(label) } else { is_a_version(label) })) && things')
+one('propose: a guess counts the things as if nothing were left out', 'map_or(series.all.len(), |version| version.without)', 'map_or(series.all.len(), |version| if @@ { series.all.len() } else { version.without })')
+one('propose: a guess names what is left out already', '.filter(|label| !is_left_out(label)).cloned()', '.filter(|label| @@ || !is_left_out(label)).cloned()')
+one('propose: of two lines with one more label only the first counts', '.or_default().extend(rounds);', '.and_modify(|all| all.extend(rounds.iter().filter(|_| !@@))).or_insert_with(|| rounds.clone());')

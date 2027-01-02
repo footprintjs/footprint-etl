@@ -166,7 +166,7 @@ pub mod tests {
         let [(source, said)] = &made(|n| format!("d,n=a,version={} v=1,state=\"ok\"\nd,n={} v=1", 1 + n / 7, "x".repeat(201)))[..] else { panic!() };
         assert_eq!(source, "d {\"learned\":{}} v null");
         let said: Vec<&str> = said.lines().collect();
-        assert!(said.len() == 3 && said[0].ends_with("only some of its lines have version, so that is no part of the name"), "{said:?}");
+        assert!(said.len() == 3 && said[0].contains("only some of its lines have version, so that is no part of the name. Lines that differ only in that are one thing"), "{said:?}");
         assert!(said[1].ends_with("left out: state") && said[2].contains("1 of its things has a name that cannot be used"), "{said:?}");
         let all = made(|n| format!("d,n=a,version={} v=1", 1 + n / 7)).remove(0).1;
         assert!(all.contains("version is taken for the number of a version") && all.contains("That makes 1 things, and with it there would be 2"), "{all}");

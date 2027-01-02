@@ -158,6 +158,9 @@ fn names(series: &Labelled, at: &[i64], pace: (i64, i64)) -> (Vec<String>, Optio
         let is_another = names != thing_from && !names.iter().any(|label| is_left_out(label)) && !others.iter().all(|label| is_left_out(label));
         is_another && !others.iter().any(|label| is_like_a_name(label)) && things.iter().all(|those| never_met(those))
     });
+    // What is left out already is no part of the guess, and the things are counted as they are now.
+    let with = version.as_ref().map_or(series.all.len(), |version| version.without);
+    let perhaps = perhaps.map(|one| Changing { labels: one.labels.iter().filter(|label| !is_left_out(label)).cloned().collect(), with, ..one });
     (thing_from, version, perhaps)
 }
 /// An old version does not come back. So each one has come more than once, and never again since the next one came. And by now it has been away
@@ -339,8 +342,14 @@ mod tests {
         // With a version that is left out, the other label is still only perhaps one.
         let of = |kernel: u8, version: u8| format!("host=a,kernel={kernel},version={version}");
         let all = [of(1, 1), of(1, 1), of(1, 2), of(1, 2), of(1, 2), of(2, 2)];
-        assert_eq!(named(&all.each_ref().map(String::as_str)), "kernel without version: kernel 2/3 perhaps without kernel,version: host 1/3");
+        assert_eq!(named(&all.each_ref().map(String::as_str)), "kernel without version: kernel 2/3 perhaps without kernel: host 1/2");
         assert_eq!(named(&["version=1", "version=2"]), "version");
+    }
+    /// Of lines that differ only in a label that some do not have, all rounds count.
+    #[test]
+    fn who_came_back_with_one_more_label_came_back() {
+        let (one, two, back) = ("host=a,version=1", "host=a,version=2", "host=a,version=1,x=1");
+        assert_eq!(named(&[one, one, two, back, two, two, two]), "host,version perhaps without version: host 1/2");
     }
     /// All that are needed, and no more: what is the same everywhere tells nobody apart.
     #[test]

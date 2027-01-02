@@ -151,8 +151,13 @@ before](#what-you-should-know-before) first: while this does not run, that scrip
 
    When `up` has already run with `learned`, the source also needs a new `"name"` before it can have `come_and_go`. Otherwise it is refused,
    and until that is repaired the page stands still and there are no new facts. The lines still go to your database. You can use
-   `learn` again at any time: what stands in the file stays as it is, but it says when the lines show something else by now, for example
-   that some things have stopped coming.
+   `learn` again at any time: what stands in the file stays as it is, but it says when some things have stopped coming, or when there is a new
+   number.
+
+   **When you add a second system of the same kind later, look at `"thing_from"` in `etl/sources.json`.** With one array the name of a pool can be
+   only `["pool"]`, because nothing else was needed to tell the lines apart. When a second array has pools with the same names, both are one
+   thing for us, and you may never hear that one of them is gone. `learn` does not notice this. Write the label in that tells the two
+   apart, `["array", "pool"]`, and give the source a new `"name"`. With the old one the old names would be missed from then on.
 
    With **InfluxDB 3**, write the unit of the times into the address when your script lets you (`precision=second` or the like). Without it
    InfluxDB 3 guesses the unit from the length of the number. For the address `/api/v3/write_lp` we do the same. For the older ones
