@@ -652,6 +652,21 @@ a check looks for that in all files of the library.
 5. **Proof:** the checks have a second, invented database that is different in everything: another address, one JSON text for many
    lines, times as texts. The door, the looks and `learn` work with it, and nothing in them was changed for that.
 
+**What `learn` may expect.** To expect something is a claim, and when it is wrong, somebody hears of a trouble that is none. So a proposal
+expects only what the lines have shown, and it goes by the same rule as the looks: in each round of a script everybody comes, with all of
+their numbers.
+
+| What the rounds show | What is proposed |
+|---|---|
+| everybody had this number each time | it is expected |
+| somebody did not have it, at least once | it is left out, and `learn` says so |
+| some have not come for longer than the script may be late | they are still learned, and `learn` asks whether they have ended: a system that is down looks the same |
+| some have left like that, and others have joined as late as that | they come and go: nobody is expected |
+| no number was there for everybody each time | the same, so that no number gets lost |
+
+A few rounds cannot show everything. An event that lasts for days looks like a system, and a number that has always been there so far can be
+missing tomorrow. The first is said each time, and the second is then a real piece of news.
+
 What does not fit: a database that is not reached with web requests. The door stands in the way of HTTP. Our own facts stay in SQLite. That
 is our own file, and nobody else has to have it.
 

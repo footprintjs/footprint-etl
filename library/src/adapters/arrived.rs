@@ -5,10 +5,9 @@
 //! only on the files that are there, so a new start of our program changes nothing.
 use crate::ask::{Answer, Failure, Field, Line, Source, Stamp};
 use crate::database::Format;
-use crate::pass::{AtTheDoor, Copy, Noted, Rhythm};
+use crate::pass::{AtTheDoor, Copy, Its, Noted, Rhythm, in_rounds};
 use std::collections::{BTreeMap, HashSet};
 use std::io::ErrorKind;
-use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -57,7 +56,7 @@ impl Source for Arrived {
         {
             return Err(ours);
         }
-        let rounds = rounds(&copies, from.rhythm, |copy| noted.until(copy, now));
+        let rounds = in_rounds(&copies, from.rhythm, |copy| noted.until(copy, now));
         let mut known = self.known.lock().unwrap_or_else(|e| e.into_inner());
         // A copy can be written later than one that came after it, and a wrong clock can be set right. And the end of a sending can show
         // that the next one belongs to it. The order and the rounds decide what counts, so then all of them are read again.
@@ -95,19 +94,6 @@ impl Source for Arrived {
         let missed = noted.missed(from, counts_from).or(waits).map(Failure::kind);
         Ok(Answer { lines: lines.chain((0..unusable).map(|_| self.format.unusable())).collect(), missed, sent })
     }
-}
-/// Which copies belong to one round, and when it began and was done.
-type Its = (Range<usize>, (i64, i64));
-fn rounds(copies: &[Copy], rhythm: Rhythm, until: impl Fn(&Copy) -> i64) -> Vec<Its> {
-    let mut all: Vec<Its> = vec![];
-    for (n, copy) in copies.iter().enumerate() {
-        let one = (copy.came, until(copy));
-        match all.last_mut().filter(|(_, round)| rhythm.belongs(*round, one)) {
-            Some((its, round)) => (its.end, round.1) = (n + 1, round.1.max(one.1)),
-            None => all.push((n..n + 1, one)),
-        }
-    }
-    all
 }
 /// What came before this does not count any more. As long as the newest round goes on, the one before it still does.
 fn counts_from(rounds: &[Its], now: i64, rhythm: Rhythm) -> i64 {

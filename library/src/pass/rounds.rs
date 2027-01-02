@@ -1,8 +1,9 @@
 //! A script comes again and again, each time with all it has: that is a round. It can be one pass or several. What belongs to one
 //! round stands only here, and everybody goes by it.
-use super::journal::Done;
+use super::journal::{Copy, Done};
 use super::took::Took;
 use std::collections::VecDeque;
+use std::ops::Range;
 
 /// How often a script comes, and when it is late, in thousandths of a second. Somebody who knows its timer says it in the settings.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -126,6 +127,20 @@ impl Rounds {
         let last = self.all.len().checked_sub(1)?;
         self.all.iter().enumerate().rev().find(|(n, round)| *n < last || !goes_on(round)).map(|(_, round)| round)
     }
+}
+
+/// Which copies belong to one round, and when it began and was done.
+pub type Its = (Range<usize>, (i64, i64));
+pub fn in_rounds(copies: &[Copy], rhythm: Rhythm, until: impl Fn(&Copy) -> i64) -> Vec<Its> {
+    let mut all: Vec<Its> = vec![];
+    for (n, copy) in copies.iter().enumerate() {
+        let one = (copy.came, until(copy));
+        match all.last_mut().filter(|(_, round)| rhythm.belongs(*round, one)) {
+            Some((its, round)) => (its.end, round.1) = (n + 1, round.1.max(one.1)),
+            None => all.push((n..n + 1, one)),
+        }
+    }
+    all
 }
 
 #[cfg(test)]

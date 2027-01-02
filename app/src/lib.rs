@@ -13,6 +13,7 @@
 mod check;
 mod commands;
 mod kit;
+mod learn;
 mod passing;
 mod screen;
 mod service;

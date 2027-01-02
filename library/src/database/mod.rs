@@ -3,11 +3,12 @@
 //!
 //! Our own facts do not go there. They have their own file, the book.
 mod format;
+mod habits;
 #[cfg(test)]
 mod outside;
 mod propose;
 pub use format::{Format, Says};
-pub use propose::{Proposal, propose};
+pub use propose::{Number, Proposal, Sent, propose};
 
 use crate::ask::{Failure, Stamp};
 use std::borrow::Cow;

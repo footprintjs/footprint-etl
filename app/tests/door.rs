@@ -400,6 +400,58 @@ fn a_source_that_arrives_needs_its_script() {
     assert!(why(&|_| ()).contains("\"looks\": false"));
 }
 
+/// Finding: one of two disks never had a temperature. It was learned all the same, and somebody heard that it was missing.
+#[test]
+fn nobody_hears_that_a_number_is_missing_that_was_never_there_for_all() {
+    let (base, _) = database();
+    let (folder, door, screen) = ready(base);
+    let lines = "disk,name=one free=1.5,heat=30\ndisk,name=two free=2";
+    let first = folder.up();
+    until("the door is open", || TcpStream::connect(door).is_ok());
+    save(door, lines).unwrap();
+    until("there is a copy", || folder.says(&["learn", "etl/settings.json"]).1.contains("\"disk\": not everybody had heat each time, so that is left out"));
+    drop(first);
+    until("the door is closed", || TcpStream::connect(door).is_err() && TcpStream::connect(screen).is_err());
+    let _up = folder.up();
+    until("the door is open again", || TcpStream::connect(door).is_ok());
+    let things = || data(screen, "/source?0")["last"]["things"].clone();
+    until("both are there", || {
+        save(door, lines).unwrap();
+        things().as_array().is_some_and(|things| things.len() == 2)
+    });
+    // A message is made only when it is missing at two looks, and there is one each second.
+    let mut looks = std::collections::HashSet::new();
+    until("some more looks", || {
+        looks.insert(data(screen, "/source?0")["last"]["at"].to_string());
+        looks.len() > 5
+    });
+    assert_eq!(data(screen, "/now")["troubles"], 0);
+    assert!(!folder.0.join("etl/messages.jsonl").exists(), "{}", std::fs::read_to_string(folder.0.join("etl/messages.jsonl")).unwrap());
+}
+
+/// Whoever reads the copies sees more than one round of them: some jobs have ended, and others have begun.
+#[test]
+fn what_ends_by_itself_is_not_expected() {
+    let (base, _) = database();
+    let (folder, _, _) = ready(base);
+    let copies = folder.0.join("etl/pass/copies/disks");
+    std::fs::create_dir_all(&copies).unwrap();
+    for (n, jobs) in [&[1, 2][..], &[2], &[2], &[2], &[2, 3]].iter().enumerate() {
+        let lines: Vec<String> = jobs.iter().map(|job| format!("job,id=n{job} cpu=1")).chain(["disk,name=one free=1".into()]).collect();
+        std::fs::write(copies.join(format!("{}-{n}.ns.lines", 1_798_621_200_000 + n as i64 * 5_000)), lines.join("\n")).unwrap();
+    }
+    let said = folder.says(&["learn", "etl/settings.json"]).1;
+    assert!(said.contains("\"job\": some have left (n1) and others have joined (n3)"), "{said}");
+    assert!(said.contains("Where it says \"learned\", whoever comes is expected from then on"), "{said}");
+    let found: Value = serde_json::from_slice(&std::fs::read(folder.0.join("etl/sources.json")).unwrap()).unwrap();
+    let kinds: Vec<_> = found.as_array().unwrap().iter().map(|one| (one["line"].as_str().unwrap(), one["things"].clone())).collect();
+    assert_eq!(kinds, [("disk", json!({"learned": {}})), ("job", json!({"come_and_go": {}}))]);
+    // What somebody has made of it stays. But it is said when the lines show something else.
+    std::fs::write(folder.0.join("etl/sources.json"), serde_json::to_vec(&json!([{"name": "jobs", "arrives": "disks", "line": "job", "thing_from": ["id"], "things": {"learned": {}}, "values": [{"name": "cpu", "what": "x"}]}])).unwrap()).unwrap();
+    let said = folder.says(&["learn", "etl/settings.json"]).1;
+    assert!(said.contains("\"jobs\": 1 of its 3 things have stopped coming (n1)") && said.contains("new \"name\""), "{said}");
+}
+
 /// A file that does not work would keep the looks and the page from starting.
 #[test]
 fn learning_never_leaves_something_that_does_not_work() {

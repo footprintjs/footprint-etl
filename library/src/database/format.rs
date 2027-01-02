@@ -29,7 +29,7 @@ pub struct Says {
     /// The field with the number of seconds after which it wants to be asked again.
     pub after: Option<String>,
 }
-const BETWEEN: &str = " / ";
+pub(super) const BETWEEN: &str = " / ";
 
 impl Format {
     /// Everything that the text says. When it says nothing about any thing, but why, then that is the answer. `times`: the word of the

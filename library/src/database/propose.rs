@@ -1,5 +1,6 @@
 //! What could the settings for these lines be? Somebody who knows the systems looks it over. That is easier than writing it.
 use super::Database;
+use super::habits::habits;
 use crate::ask::number;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -9,12 +10,29 @@ pub struct Proposal {
     pub line: String,
     /// The fewest labels that tell all of them apart. Empty: they have no label, so nobody can know whom they are about.
     pub thing_from: Vec<String>,
-    /// The fields with numbers, and their decimals.
-    pub fields: Vec<(String, u32)>,
+    /// The fields with numbers.
+    pub fields: Vec<Number>,
     /// The other fields. We save only numbers.
     pub texts: Vec<String>,
     /// So many different things there were.
     pub things: usize,
+    /// Those who have not come for longer than the script may take to come again. They would be missing now.
+    pub left: Vec<String>,
+    /// Those who came for the first time when the script had already come for as long as that.
+    pub joined: Vec<String>,
+}
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Number {
+    pub name: String,
+    pub decimals: u32,
+    /// Everybody had it each time. Whoever expects one that is not would miss it although nothing is wrong.
+    pub is_always_there: bool,
+}
+/// What a script sent in one of its rounds, in as many pieces as you like.
+pub struct Sent<'a> {
+    /// When it came, in thousandths of a second.
+    pub came: i64,
+    pub texts: Vec<&'a [u8]>,
 }
 /// More decimals are seldom meant.
 const MOST_DECIMALS: u32 = 3;
@@ -29,10 +47,10 @@ struct Seen {
     fields: BTreeMap<String, Option<u32>>,
 }
 
-/// `texts`: what one script has sent to this database, in as many pieces as you like.
-pub fn propose<'a>(database: &dyn Database, texts: impl IntoIterator<Item = &'a [u8]>) -> Vec<Proposal> {
+/// `rounds`: what one script has sent to this database, the oldest first. `late_after`: when nothing has come for so long, it is missing.
+pub fn propose(database: &dyn Database, rounds: &[Sent], late_after: i64) -> Vec<Proposal> {
     let mut all: BTreeMap<String, Seen> = BTreeMap::new();
-    for text in texts {
+    for text in rounds.iter().flat_map(|round| &round.texts) {
         // A text of which nothing can be read says nothing about the others.
         let _ = database.read(text, None, &mut |row| {
             let Some(row) = row.filter(|row| row.is_whole) else { return };
@@ -47,17 +65,20 @@ pub fn propose<'a>(database: &dyn Database, texts: impl IntoIterator<Item = &'a 
             }
         });
     }
+    let named: BTreeMap<String, Vec<String>> = all.iter().map(|(line, seen)| (line.clone(), names(&seen.series))).collect();
+    let mut habits = habits(database, rounds, &named);
+    let (first, last) = (rounds.first().map_or(0, |round| round.came), rounds.last().map_or(0, |round| round.came));
     all.into_iter().map(|(line, seen)| {
-        let thing_from = names(&seen.series);
-        let of = |labels: &Vec<(String, String)>| thing_from.iter().map(|name| value(labels, name).map(str::to_owned)).collect::<Vec<_>>();
-        let things = seen.series.iter().map(of).collect::<BTreeSet<_>>().len();
+        let habit = habits.remove(&line).unwrap_or_default();
         let (numbers, texts): (Vec<_>, Vec<_>) = seen.fields.into_iter().partition(|(_, decimals)| decimals.is_some());
         Proposal {
-            line,
-            things: if thing_from.is_empty() { 0 } else { things },
-            thing_from,
-            fields: numbers.into_iter().map(|(name, decimals)| (name, decimals.unwrap_or(0))).collect(),
+            thing_from: named[&line].clone(),
+            things: habit.things.len(),
+            left: habit.who(|(_, newest)| last - newest > late_after),
+            joined: habit.who(|(begun, _)| begun - first > late_after),
+            fields: numbers.into_iter().map(|(name, decimals)| Number { is_always_there: habit.is_always_there(&name), decimals: decimals.unwrap_or(0), name }).collect(),
             texts: texts.into_iter().map(|(name, _)| name).collect(),
+            line,
         }
     }).collect()
 }
@@ -100,8 +121,8 @@ mod tests {
     use super::*;
 
     fn of(text: &str) -> Vec<(String, String, String, String, usize)> {
-        let fields = |p: &Proposal| p.fields.iter().map(|(name, decimals)| format!("{name}:{decimals}")).collect::<Vec<_>>().join(",");
-        propose(&crate::adapters::Influx, [text.as_bytes()]).iter().map(|p| (p.line.clone(), p.thing_from.join(","), fields(p), p.texts.join(","), p.things)).collect()
+        let fields = |p: &Proposal| p.fields.iter().map(|n| format!("{}:{}", n.name, n.decimals)).collect::<Vec<_>>().join(",");
+        propose(&crate::adapters::Influx, &[Sent { came: 0, texts: vec![text.as_bytes()] }], 1).iter().map(|p| (p.line.clone(), p.thing_from.join(","), fields(p), p.texts.join(","), p.things)).collect()
     }
     fn one(line: &str, names: &str, fields: &str, texts: &str, things: usize) -> (String, String, String, String, usize) {
         (line.into(), names.into(), fields.into(), texts.into(), things)
@@ -126,5 +147,41 @@ mod tests {
         assert_eq!(of("d,n=a v=1.23456789,w=1e-9"), [one("d", "n", "v:3,w:0", "", 1)]);
         assert_eq!(of("all v=1\nb,n=a v=2"), [one("all", "", "v:0", "", 0), one("b", "n", "v:0", "", 1)]);
         assert_eq!(of(""), []);
+    }
+
+    /// Of the lines named `d`: the numbers that were always there, who has left, and who joined. A round comes every minute, and after two
+    /// minutes and a half its things are missing.
+    fn shows(rounds: &[&[&str]]) -> [String; 3] {
+        let rounds: Vec<Sent> = rounds.iter().enumerate().map(|(n, texts)| Sent { came: n as i64 * 60_000, texts: texts.iter().map(|text| text.as_bytes()).collect() }).collect();
+        let found = propose(&crate::adapters::Influx, &rounds, 150_000);
+        let d = found.iter().find(|p| p.line == "d").unwrap();
+        [d.fields.iter().filter(|n| n.is_always_there).map(|n| n.name.as_str()).collect::<Vec<_>>().join(","), d.left.join(","), d.joined.join(",")]
+    }
+
+    /// Finding: a system that never had a number was reported as missing it, although nothing was wrong.
+    #[test]
+    fn a_number_that_was_missing_once_is_not_always_there() {
+        assert_eq!(shows(&[&["d,n=a v=1,w=1\nd,n=b v=1"]])[0], "v");
+        // It was there at first, and then it was not. An earlier round does not help later either.
+        assert_eq!(shows(&[&["d,n=a v=1,w=1"], &["d,n=a v=1"]])[0], "v");
+        assert_eq!(shows(&[&["d,n=a v=1"], &["d,n=a v=1,w=1"]])[0], "v");
+        // One line for each number, and the second half in a second piece: together they are one round.
+        assert_eq!(shows(&[&["d,n=a v=1\nd,n=a w=1"], &["d,n=a v=1", "d,n=a w=1"]])[0], "v,w");
+        // Whoever does not come at all does not say what the others have. And other lines have nothing to do with it.
+        assert_eq!(shows(&[&["d,n=a v=1\nd,n=b v=1"], &["d,n=a v=1\ne,n=b w=1"]])[0], "v");
+        assert_eq!(shows(&[&["d,n=a v=1\nd,n=b w=1"]])[0], "");
+    }
+
+    #[test]
+    fn who_has_left_and_who_joined_goes_by_the_time_after_which_they_are_missing() {
+        let (ab, a, ac) = (&["d,n=a v=1\nd,n=b v=1"][..], &["d,n=a v=1"][..], &["d,n=a v=1", "d,n=c v=1"][..]);
+        assert_eq!(shows(&[ab, a, a])[1..], ["", ""]);
+        assert_eq!(shows(&[ab, a, a, a])[1..], ["b", ""]);
+        // Away for a while and there again: that was a gap, and nobody has left.
+        assert_eq!(shows(&[ab, a, a, a, ab])[1..], ["", ""]);
+        assert_eq!(shows(&[a, a, ac])[1..], ["", ""]);
+        assert_eq!(shows(&[a, a, a, ac])[1..], ["", "c"]);
+        // A name of two labels, as the looks write it.
+        assert_eq!(shows(&[&["d,n=a,p=1 v=1\nd,n=a,p=2 v=1\nd,n=b,p=1 v=1"], &["d,n=a,p=1 v=1"], &["d,n=a,p=1 v=1"], &["d,n=a,p=1 v=1"]])[1], "a / 2,b / 1");
     }
 }

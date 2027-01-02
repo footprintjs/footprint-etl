@@ -159,7 +159,7 @@ Three ways to say who has to come:
 - **learned** (`learned`): whoever came is expected from then on. Whoever left for good goes on the list `gone`. When it is taken off
   that list, it is expected again as soon as it comes
 - **things that come and go** (`come_and_go`): only the biggest get rows, but everybody is added up for each hour, so no question about
-  them ends in a guess
+  them ends in a guess. `{"come_and_go": {}}` keeps a row for everybody. Nobody is missed, so it is right for events, sessions and jobs
 
 ### Another database
 
