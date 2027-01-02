@@ -46,6 +46,8 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 pub struct Door {
+    /// Who answers when we cannot pass something on.
+    pub name: &'static str,
     /// The names of the scripts. A name that is not here is passed on like any other, but nobody makes facts of it.
     pub scripts: Vec<String>,
     /// One request may not be longer.
@@ -119,33 +121,36 @@ impl Door {
         let mut reader = BufReader::new(&says);
         let (mut request, length) = match http::head(&mut reader) {
             Ok(head) => head,
-            Err(bad) => return refuse(&script, bad.code(), NOT_PASSED_ON),
+            Err(bad) => return refuse(&script, bad.code(), &self.not_passed_on()),
         };
         says.end.set(None);
         if is_from_a_page(&request.headers) {
-            return refuse(&script, Some(403), "footprint-etl is only for programs on this computer. Call it 127.0.0.1 or localhost\n");
+            return refuse(&script, Some(403), &format!("{} is only for programs on this computer. Call it 127.0.0.1 or localhost\n", self.name));
         }
         let (from, target) = whose(&request.target);
         let from = from.filter(|name| self.scripts.iter().any(|known| known == name)).map(Into::into);
         let target = target.into_owned();
-        let times = quietly(|| self.database.saves(&request.method, &target)).flatten();
-        let begun = |lines, bytes| {
+        let saves = quietly(|| self.database.saves(&request.method, &target));
+        // When it breaks at this, nobody knows whether the script wants to save something. We say that it came, and that we did not read it.
+        let times = saves.unwrap_or(Some(""));
+        let begun = |lines, bytes, is_unread| {
             static NEXT: AtomicU64 = AtomicU64::new(0);
             let at = self.time.clocks().wall;
-            times.map(|_| Begun { id: format!("{at}-{}", NEXT.fetch_add(1, Ordering::Relaxed)), from, at, lines, bytes })
+            times.map(|_| Begun { id: format!("{at}-{}", NEXT.fetch_add(1, Ordering::Relaxed)), from, at, lines, bytes, is_unread })
         };
         request.body = match http::body(&mut reader, &request, length, self.most_bytes, &script) {
             Ok(body) => body,
             Err(bad) => {
                 // Here it is we who are in the way, so it has to be seen.
-                if let (Bad::TooLong, Some(begun)) = (bad, begun(None, if let Length::Is(bytes) = length { bytes } else { self.most_bytes })) {
+                if let (Bad::TooLong, Some(begun)) = (bad, begun(None, if let Length::Is(bytes) = length { bytes } else { self.most_bytes }, false)) {
                     let _ = self.journal.note(&Entry::Done(Done { begun, took: Took::NotSent, code: bad.code().map(Into::into), ms: 0, copy: false }));
                 }
-                return refuse(&script, bad.code(), NOT_PASSED_ON);
+                return refuse(&script, bad.code(), &self.not_passed_on());
             }
         };
-        let lines = times.filter(|_| !is_packed(&request)).and_then(|_| quietly(|| self.database.count(&request.body)));
-        let begun = begun(lines, request.body.len()).zip(times);
+        let can_be_read = saves.flatten().is_some() && !is_packed(&request);
+        let lines = can_be_read.then(|| quietly(|| self.database.count(&request.body))).flatten();
+        let begun = begun(lines, request.body.len(), saves.is_none() || can_be_read && lines.is_none()).zip(times);
         let counter = Arc::new(Counter::new((self.journal.clone(), self.onward.clone(), self.time.clone()), request, target, begun, script, place));
         let run = chart.run_with(options(counter));
         if let (Ok(run), Some(record)) = (run, &self.record)
@@ -153,6 +158,11 @@ impl Door {
         {
             record(&run);
         }
+    }
+}
+impl Door {
+    fn not_passed_on(&self) -> String {
+        format!("{} did not pass this on\n", self.name)
     }
 }
 /// An adapter that breaks costs us a fact. What the script wants to save still goes on.
@@ -192,7 +202,6 @@ impl Drop for Tidies {
         }
     }
 }
-const NOT_PASSED_ON: &str = "footprint-etl did not pass this on\n";
 
 /// What a script says, for as long as we have patience. `end`: by then the head has to be there, however slowly it comes.
 struct Says<'a> {

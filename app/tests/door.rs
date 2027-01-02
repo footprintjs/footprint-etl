@@ -353,7 +353,7 @@ fn setting_up_changes_nothing_that_is_there_and_shows_no_login() {
     std::fs::write(&path, &before).unwrap();
     let (well, text) = folder.says(&["service", "etl/settings.json"]);
     assert!(well && text.contains("etl/settings.json"));
-    assert!(folder.says(&["learn", "etl/settings.json"]).1.contains("nothing has come so far"));
+    assert!(folder.says(&["learn", "etl/settings.json"]).1.contains("there is no copy of its lines so far"));
 }
 
 #[test]
@@ -408,7 +408,7 @@ fn learning_never_leaves_something_that_does_not_work() {
     let _pass = Running(folder.program(&["pass", "etl/settings.json"]).stdout(Stdio::null()).spawn().unwrap());
     until("the door is open", || TcpStream::connect(door).is_ok());
     let learn = || folder.says(&["learn", "etl/settings.json"]);
-    assert!(learn().1.contains("disks: nothing has come so far"));
+    assert!(learn().1.contains("disks: there is no copy of its lines so far"));
     say(door, "POST /from/disks/api/v2/write HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Encoding: gzip\r\nContent-Length: 3\r\n\r\nxyz").unwrap();
     until("it says why it learns nothing", || learn().1.contains("its lines are packed"));
     let many: Vec<String> = (0..2001).map(|n| format!("job,id=n{n} cpu=1,wait=2")).collect();

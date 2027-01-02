@@ -3,7 +3,7 @@
 //!
 //! The file can hold a password. So no message about a mistake repeats any of its text.
 #[path = "settings/pass.rs"]
-mod pass;
+pub(crate) mod pass;
 use crate::Kit;
 use footprint_etl::adapters::{Arrived, Delivered, Notices, Program, RowsFile, Script, TellProgram, TransformProgram};
 use footprint_etl::ask::{Age, Failure, InTime, Source};
@@ -512,6 +512,19 @@ mod tests {
         std::fs::write(&path, json!({"pass": null, "show": "127.0.0.1:1", "other": 1}).to_string()).unwrap();
         assert!(wanted(&Kit::default(), &path).is_ok_and(|wanted| wanted.pass.is_none() && wanted.show));
         std::fs::remove_file(&path).unwrap();
+    }
+
+    /// When a script is late says also how old its numbers can be. Two rules for that would not agree.
+    #[test]
+    fn a_number_is_too_old_when_its_script_is_late() {
+        for (late, oldest) in [(Value::Null, 660_000), (json!(900), 900_000)] {
+            let Ok(app) = with(|settings| {
+                settings["pass"] = json!({"listen": "127.0.0.1:1", "database": "http://db.example:8086", "scripts": [{"name": "disks", "every_s": 300, "late_after_s": late}]});
+                settings["sources"][0]["arrives"] = json!("disks");
+                ["program", "limit_ms"].map(|name| settings["sources"][0].as_object_mut().unwrap().remove(name));
+            }) else { panic!("refused") };
+            assert_eq!(app.settings.asking.iter().map(|how| how.age.oldest).collect::<Vec<_>>(), [oldest; 2], "of the source, and of how it goes with the database");
+        }
     }
 
     /// Without the upper end, a look every eight hours would wait more than an hour for a mail program that hangs.

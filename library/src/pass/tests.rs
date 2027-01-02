@@ -210,7 +210,6 @@ fn each_way_to_save_is_noted_and_each_unit_is_understood() {
     assert_eq!(times, ["ns", "ns", "s"]);
 }
 
-/// Our copy may cost nobody any time. So the database is asked first, and only when it lets us wait the copy comes before its answer.
 /// It breaks at the first thing that it is asked, or only at the second.
 #[derive(Debug)]
 struct Breaks(bool);
@@ -241,10 +240,16 @@ fn an_adapter_that_breaks_holds_up_nothing() {
     for at_once in [true, false] {
         let open = Open::to(&format!("http://{}", base.at), |door| door.database = Arc::new(Breaks(at_once)));
         assert!(say(open.at, &save(WRITE, "load,node=n1 cpu=1")).starts_with(b"HTTP/1.1 204 "));
+        // We say that it came and that we could not read it. Without that our facts would say that it was packed, or that it never came.
+        let noted = done(&open, 1).remove(0);
+        assert_eq!((noted.begun.from.as_deref(), noted.begun.lines, noted.begun.is_unread, noted.took, noted.copy), (Some("disks"), None, true, Took::Yes, false));
+        let copies = copies(&copies_of(&open.folder.path("p"), "disks"));
+        assert!(copies.is_err() || copies.unwrap().is_empty());
     }
     assert!(base.came().len() == 2 && base.came().iter().all(|request| request.body == b"load,node=n1 cpu=1"));
 }
 
+/// Our copy may cost nobody any time. So the database is asked first, and only when it lets us wait the copy comes before its answer.
 #[test]
 fn a_database_that_answers_comes_before_our_copy() {
     let copies_then = Arc::new(Mutex::new((std::path::PathBuf::new(), vec![])));

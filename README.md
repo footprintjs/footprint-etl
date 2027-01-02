@@ -143,20 +143,8 @@ the number it gives is right, or whether a sum has all its parts. [`DESIGN.md`](
 
 - [`library/`](library) knows no app: the time line, the reasons, the small database, the flowchart of a look, messages, cards and
   connections.
-- [`app/`](app) is the command line around it. Everything that makes one app differ from another is one settings file. See
+- [`app/`](app) is the command line around it. What one app looks at is one settings file. See
   [`app/example/settings.json`](app/example/settings.json).
-
-### Another database
-
-The library knows no database. What is special about one stands in an adapter behind one interface,
-[`Database`](library/src/database/mod.rs): which request saves something, and what its lines say. InfluxDB is the
-[first adapter](library/src/adapters/influx), and the only one for a real database. It works for databases that scripts reach with web
-requests.
-
-### An app of your own
-
-The command line is a library, too. A small program can give it another name, other databases, and a list of scripts that it knows:
-[`app/examples/own_app`](app/examples/own_app) is one, with an invented database. The checks run it from `setup` to the live screen.
 
 A system is anything that a command can ask. The command prints lines in the format of InfluxDB (`disk,name=one free=812i`), and it may
 say with its last number why it has nothing (`"exit_codes": {"3": "said_refused"}`). Apart from the names of the systems, no text from
@@ -172,6 +160,18 @@ Three ways to say who has to come:
   that list, it is expected again as soon as it comes
 - **things that come and go** (`come_and_go`): only the biggest get rows, but everybody is added up for each hour, so no question about
   them ends in a guess
+
+### Another database
+
+The library knows no database. What is special about one stands in an adapter behind one interface,
+[`Database`](library/src/database/mod.rs): which request saves something, and what its lines say. InfluxDB is the
+[first adapter](library/src/adapters/influx), and the only one for a real database. It works for databases that scripts reach with web
+requests.
+
+### An app of your own
+
+The command line is a library, too. A small program can give it another name, other databases, and a list of scripts that it knows:
+[`app/examples/own_app`](app/examples/own_app) is one, with an invented database. The checks run it from `setup` to the live screen.
 
 ## Good to know
 

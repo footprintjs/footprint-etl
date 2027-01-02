@@ -74,6 +74,7 @@ impl Open {
         let listener = listen("127.0.0.1:0").unwrap();
         let at = listener.local_addr().unwrap();
         let mut door = Door {
+            name: "our-door",
             scripts: vec!["disks".into()],
             most_bytes: 10_000_000,
             database: Arc::new(crate::adapters::Influx),

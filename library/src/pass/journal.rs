@@ -24,9 +24,12 @@ pub struct Begun {
     /// The script, by the name in its address. Nothing: a name that is not in the settings.
     pub from: Option<String>,
     pub at: i64,
-    /// Nothing: it was packed, so we cannot count them.
+    /// Nothing: it was packed, so we cannot count them, or `is_unread`.
     pub lines: Option<usize>,
     pub bytes: usize,
+    /// Our adapter for the database broke at it. So we do not know what it says, and that is our own doing.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub is_unread: bool,
 }
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub struct Done {
@@ -421,7 +424,7 @@ mod tests {
     use crate::scratch::Scratch;
 
     fn begun(at: i64) -> Begun {
-        Begun { id: format!("{at}-1"), from: Some("disks".into()), at, lines: Some(3), bytes: 30 }
+        Begun { id: format!("{at}-1"), from: Some("disks".into()), at, lines: Some(3), bytes: 30, is_unread: false }
     }
     fn done(at: i64) -> Done {
         Done { begun: begun(at), took: Took::Yes, code: Some(204), ms: 5, copy: true }

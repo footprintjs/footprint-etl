@@ -142,8 +142,11 @@ before](#what-you-should-know-before) first: while this does not run, that scrip
    "scripts": [{"name": "disks", "every_s": 300}, {"name": "clients", "every_s": 60}]
    ```
 
-   A script is late after two of its rounds and a minute. When you want to hear it earlier or later, write it beside the script, in seconds:
-   `"late_after_s": 900`. It has to be more than `every_s`. (This is newer than 0.1.1. That version refuses the word.)
+   A script is late after two of its rounds and a minute, or after three rounds when it comes more often than once a minute. When you want
+   to hear it earlier or later, write it beside the script, in seconds: `"late_after_s": 900`. It has to be more than one round and a minute
+   (a round and a half, when it comes more often than every two minutes). Leave some room above that for the time that the script itself and
+   your database need. The same time counts for one single system that is missing while its script still comes: with a longer time you hear
+   that later, too. (This is newer than 0.1.1. That version refuses the word.)
 
 **Going back:** write the old address into the settings of the script again. That is all. Nothing in your database has to be repaired.
 **To take it away:** first all old addresses, then end `up` (or take the service away, as its file says), and delete the two folders: the one

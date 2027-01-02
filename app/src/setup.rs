@@ -47,13 +47,18 @@ pub fn setup(kit: &Kit, folder: &Path, database: &str, scripts: &[&str]) -> Resu
         "tell": {"file": "messages.jsonl"},
         "pass": {
             "listen": LISTEN,
-            "database": database,
-            "scripts": scripts,
         },
         "show": SHOW,
         "more_sources": "sources.json",
     });
-    kit.settings.iter().for_each(|(name, value)| settings[name] = value.clone());
+    kit.settings.iter().for_each(|(name, value)| put(&mut settings[name], value));
+    // What somebody has typed counts more than what the kit says.
+    let pass = settings["pass"].as_object_mut().ok_or("\"pass\" in the kit of this app has to hold names and values")?;
+    pass.extend([("database".into(), json!(database)), ("scripts".into(), json!(scripts))]);
+    if kit.databases.len() > 1 {
+        // A later version of the app can have them in another order.
+        pass.entry("kind").or_insert(kit.database(None)?.word().into());
+    }
     let path = folder.join("settings.json");
     let about = |error: std::io::Error| format!("{}: {}", path.display(), error.kind());
     std::fs::create_dir_all(folder).map_err(about)?;
@@ -67,8 +72,17 @@ pub fn setup(kit: &Kit, folder: &Path, database: &str, scripts: &[&str]) -> Resu
         // We have just made it, and it does not work.
         let _ = std::fs::remove_file(&path);
     })?;
-    answer(format_args!("\nStart it:   {} up {}\nLook at it: http://{}\n", kit.name, typed(&path), app.show.as_deref().unwrap_or("")))?;
+    answer(format_args!("\nStart it:   {} up {}", kit.name, typed(&path)))?;
+    app.show.iter().try_for_each(|show| answer(format_args!("Look at it: http://{show}")))?;
+    answer("")?;
     addresses(kit, &app)
+}
+/// Name by name, so a kit can change one of them and leave the others.
+fn put(into: &mut Value, new: &Value) {
+    match (into.as_object_mut(), new.as_object()) {
+        (Some(old), Some(new)) => new.iter().for_each(|(name, value)| put(old.entry(name.clone()).or_insert(Value::Null), value)),
+        _ => *into = new.clone(),
+    }
 }
 /// A path as it has to be typed, also with a space in it.
 fn typed(path: &Path) -> String {
@@ -104,7 +118,7 @@ pub fn learn(kit: &Kit, settings: &Path, app: &App) -> Result<(), String> {
         let copies = copies(&copies_of(&pass.folder, script)).unwrap_or_default();
         let texts: Vec<Vec<u8>> = copies.iter().filter(|copy| !copy.is_packed).filter_map(|copy| std::fs::read(&copy.path).ok()).collect();
         if texts.is_empty() {
-            answer(format_args!("{script}: {}", if copies.is_empty() { "nothing has come so far" } else { "its lines are packed, and we do not unpack them. They go to the database, but there are no facts about them" }))?;
+            answer(format_args!("{script}: {}", if copies.is_empty() { "there is no copy of its lines so far" } else { "its lines are packed, and we do not unpack them. They go to the database, but there are no facts about them" }))?;
         }
         for found in propose(&*pass.kind, texts.iter().map(Vec::as_slice)) {
             let known: Vec<_> = app.arriving.iter().filter(|known| known.script == *script && known.line == found.line).collect();
@@ -147,4 +161,30 @@ fn source(name: &str, script: &str, found: &Proposal) -> Value {
     let values = found.fields.iter().map(|(field, decimals)| json!({"name": field, "what": format!("{field} of {}", found.line), "decimals": decimals}));
     let things = if found.things > MOST_LEARNED { json!({"come_and_go": {"most": 100, "by": found.fields.iter().take(RANKED).map(|(field, _)| [field]).collect::<Vec<_>>()}}) } else { json!({"learned": {}}) };
     json!({"name": name, "arrives": script, "line": found.line, "thing_from": found.thing_from, "things": things, "values": values.collect::<Vec<_>>()})
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use footprint_etl::adapters::Influx;
+    use std::sync::Arc;
+
+    /// Finding: a kit that only wanted another port threw away the address and the scripts that somebody had typed.
+    #[test]
+    fn a_kit_changes_one_word_and_what_was_typed_stays() {
+        let folder = std::env::temp_dir().join(format!("footprint-etl-setup-{}", std::process::id()));
+        let with = |settings: Value, databases: usize| {
+            let _ = std::fs::remove_dir_all(&folder);
+            let kit = Kit { settings: settings.as_object().unwrap().clone(), databases: (0..databases).map(|_| Arc::new(Influx) as _).collect(), ..Kit::default() };
+            setup(&kit, &folder, "http://db.example:8086", &["disks=300"]).map(|()| serde_json::from_slice::<Value>(&std::fs::read(folder.join("settings.json")).unwrap()).unwrap())
+        };
+        let pass = json!({"listen": "127.0.0.1:1234", "database": "http://db.example:8086", "scripts": [{"name": "disks", "every_s": 300}]});
+        let port = json!({"pass": {"listen": "127.0.0.1:1234", "database": "http://other:1", "scripts": []}, "show": null, "tell": {"misses": 2}});
+        let made = with(port.clone(), 1).unwrap();
+        assert_eq!((&made["pass"], &made["show"], &made["tell"]), (&pass, &Value::Null, &json!({"file": "messages.jsonl", "misses": 2})));
+        // With more than one the settings say which.
+        assert_eq!(with(port, 2).unwrap()["pass"]["kind"], "influxdb");
+        assert!(with(json!({"pass": 1}), 1).is_err());
+        let _ = std::fs::remove_dir_all(&folder);
+    }
 }

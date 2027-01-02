@@ -122,3 +122,10 @@ fn only_what_influx_means_as_a_number_is_one() {
         assert_eq!(read(&format!("load,node=n1 cpu={text}")), Ok(vec![line("n1", right, NotThere)]), "{text}");
     }
 }
+
+#[test]
+fn only_a_post_to_a_way_for_saving_saves() {
+    for (method, target, times) in [("POST", "/write?db=x", Some("ns")), ("POST", "/api/v2/write?precision=s", Some("s")), ("POST", "/api/v3/write_lp?db=x", Some("unknown")), ("GET", "/write?db=x", None), ("OPTIONS", "/api/v2/write", None), ("POST", "/api/v2/query?a=/write", None), ("POST", "/query", None)] {
+        assert_eq!(Influx.saves(method, target), times, "{method} {target}");
+    }
+}

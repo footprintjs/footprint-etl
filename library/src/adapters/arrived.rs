@@ -415,7 +415,7 @@ mod tests {
     #[test]
     fn what_we_lack_ourselves_is_our_fault() {
         let stage = stage();
-        let begun = |at: i64| Begun { id: format!("{at}-0"), from: Some("disks".into()), at, lines: Some(1), bytes: 9 };
+        let begun = |at: i64| Begun { id: format!("{at}-0"), from: Some("disks".into()), at, lines: Some(1), bytes: 9, is_unread: false };
         let notes = |at: i64, copy| stage.journal.note(&Entry::Done(Done { begun: begun(at), took: Took::Yes, code: Some(204), ms: 5, copy })).unwrap();
         let missed = || {
             let answer = stage.source.ask(Duration::ZERO);
@@ -463,7 +463,7 @@ mod tests {
     #[test]
     fn whoever_waits_for_the_database_is_not_late() {
         let stage = stage();
-        let begun = |at: i64| Begun { id: format!("{at}-0"), from: Some("disks".into()), at, lines: Some(1), bytes: 9 };
+        let begun = |at: i64| Begun { id: format!("{at}-0"), from: Some("disks".into()), at, lines: Some(1), bytes: 9, is_unread: false };
         stage.journal.note(&Entry::Begun(begun(T))).unwrap();
         // Its own time is a little older than its copy.
         stage.sends(T, &format!("load,node=a cpu=1i {}", ns(T - 5000)));
@@ -483,7 +483,7 @@ mod tests {
     fn a_round_goes_on_for_as_long_as_the_database_needs() {
         let stage = stage();
         let note = |at: i64, ms| {
-            let begun = Begun { id: format!("{at}-0"), from: Some("disks".into()), at, lines: Some(1), bytes: 9 };
+            let begun = Begun { id: format!("{at}-0"), from: Some("disks".into()), at, lines: Some(1), bytes: 9, is_unread: false };
             stage.journal.note(&Entry::Done(Done { begun, took: Took::Yes, code: Some(204), ms, copy: true })).unwrap();
         };
         stage.sends(T, &format!("load,node=a cpu=1i {}", ns(T)));
@@ -502,7 +502,7 @@ mod tests {
     #[test]
     fn a_round_goes_on_while_a_part_of_it_waits() {
         let stage = stage();
-        let begun = Begun { id: format!("{T}-0"), from: Some("disks".into()), at: T, lines: Some(1), bytes: 9 };
+        let begun = Begun { id: format!("{T}-0"), from: Some("disks".into()), at: T, lines: Some(1), bytes: 9, is_unread: false };
         stage.journal.note(&Entry::Begun(begun.clone())).unwrap();
         stage.sends(T, &format!("load,node=a cpu=1i {}", ns(T)));
         stage.sends(T + 100_000, &format!("load,node=a free=2i {}", ns(T)));
@@ -517,7 +517,7 @@ mod tests {
     fn while_we_cannot_write_the_database_is_not_to_blame() {
         use std::os::unix::fs::PermissionsExt;
         let stage = stage();
-        let begun = Begun { id: format!("{T}-0"), from: Some("disks".into()), at: T, lines: Some(1), bytes: 9 };
+        let begun = Begun { id: format!("{T}-0"), from: Some("disks".into()), at: T, lines: Some(1), bytes: 9, is_unread: false };
         stage.journal.note(&Entry::Begun(begun)).unwrap();
         stage.sends(T, "load,node=a cpu=1i");
         (0..135).for_each(|n| stage.journal.tend(T + n * 5000, false));
@@ -547,7 +547,7 @@ mod tests {
     fn whoever_comes_with_nothing_has_come() {
         let stage = stage();
         let note = |at: i64, lines| {
-            let begun = Begun { id: format!("{at}-0"), from: Some("disks".into()), at, lines: Some(lines), bytes: 9 };
+            let begun = Begun { id: format!("{at}-0"), from: Some("disks".into()), at, lines: Some(lines), bytes: 9, is_unread: false };
             stage.journal.note(&Entry::Done(Done { begun, took: Took::Yes, code: Some(204), ms: 1, copy: lines > 0 })).unwrap();
         };
         stage.at(T + 660_000);
@@ -563,7 +563,7 @@ mod tests {
     #[test]
     fn a_copy_that_nobody_noted_is_a_copy() {
         let stage = stage();
-        let begun = Begun { id: format!("{T}-0"), from: Some("disks".into()), at: T, lines: Some(1), bytes: 9 };
+        let begun = Begun { id: format!("{T}-0"), from: Some("disks".into()), at: T, lines: Some(1), bytes: 9, is_unread: false };
         stage.journal.note(&Entry::Begun(begun.clone())).unwrap();
         stage.sends(T, &format!("load,node=n1 cpu=1i {}", ns(T)));
         stage.journal.note(&Entry::Start(T + 5)).unwrap();

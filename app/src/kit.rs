@@ -13,7 +13,8 @@ pub struct Kit {
     pub databases: Vec<Arc<dyn Database>>,
     /// The scripts that it knows, so `setup` needs only their names, or nothing for all of them.
     pub scripts: Vec<Known>,
-    /// What `setup` writes into new settings in the place of the usual: `{"pace_s": 30}`.
+    /// What `setup` writes into new settings in the place of the usual: `{"pace_s": 30}`, or only the port in `{"pass": {"listen": …}}`.
+    /// The address of the database and the scripts are always the ones that somebody typed.
     pub settings: Map<String, Value>,
 }
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -40,6 +41,12 @@ impl Kit {
         if self.databases.is_empty() {
             return Err("this app knows no database".into());
         }
+        for (n, known) in self.scripts.iter().enumerate() {
+            crate::settings::pass::rhythm(known.name, known.every_s, known.late_after_s).map_err(|why| format!("in the kit of this app: {why}"))?;
+            if self.scripts[..n].iter().any(|other| other.name == known.name) {
+                return Err(format!("in the kit of this app: the script {:?} is there twice", known.name));
+            }
+        }
         Ok(())
     }
     pub(crate) fn known(&self, name: &str) -> Option<&Known> {
@@ -52,5 +59,22 @@ impl Kit {
     }
     pub(crate) fn titles(&self) -> String {
         self.databases.iter().map(|known| known.title()).collect::<Vec<_>>().join(", ")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_slip_in_a_kit_shows_at_once() {
+        let disks = Known { name: "disks", every_s: 300, late_after_s: None, hint: "" };
+        let with = |scripts: &[Known]| Kit { scripts: scripts.to_vec(), ..Kit::default() }.check();
+        assert_eq!(with(&[disks, Known { name: "tapes", late_after_s: Some(361), ..disks }]), Ok(()));
+        for slip in [Known { name: "a/b", ..disks }, Known { every_s: 0, ..disks }, Known { late_after_s: Some(360), ..disks }] {
+            assert!(with(&[slip]).is_err(), "{slip:?}");
+        }
+        assert!(with(&[disks, disks]).is_err_and(|why| why.contains("twice")));
+        assert!(Kit { name: "a b", ..Kit::default() }.check().is_err() && Kit { databases: vec![], ..Kit::default() }.check().is_err());
     }
 }

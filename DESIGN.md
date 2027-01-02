@@ -645,8 +645,10 @@ a check looks for that in all files of the library.
 2. **An adapter says what it cannot read.** A line that nobody can use is counted and not passed over, and a line of which only a part
    can be read is not whole, so none of its numbers counts.
 3. **The word for the times goes with the copy.** It is a part of its file name, and the same adapter reads it later. We only keep it.
-4. **The door stays the same for all.** It sends on every byte as it came, whatever the adapter says. An adapter that is wrong costs
-   us facts, and the database nothing.
+4. **The door stays the same for all.** It sends on every byte as it came, whatever the adapter says. An adapter that is wrong, or that
+   breaks, costs us facts, and the database nothing. Then our facts say that we could not write down what came, and they blame nobody else.
+   One thing it can cost is time: what it is asked about a request it is asked before the request goes on. So an adapter has to be quick,
+   and one that never ends would hold the lines back.
 5. **Proof:** the checks have a second, invented database that is different in everything: another address, one JSON text for many
    lines, times as texts. The door, the looks and `learn` work with it, and nothing in them was changed for that.
 
@@ -657,8 +659,12 @@ is our own file, and nobody else has to have it.
 that it knows, and the scripts that it knows with their rhythms. So an app for one place is a small program with its own list, and no copy
 of this one.
 
-**When a script is late** can be said for each script (`late_after_s`). Without it, it is after two of its rounds and a minute. For a
-script that runs every few minutes one wants to wait a little longer, and for one that runs every few hours not a whole second round.
+**When a script is late** can be said for each script (`late_after_s`). Without it, it is after two of its rounds and a minute, or after
+three rounds when it comes more often than once a minute. For a script that runs every few minutes one wants to wait a little longer, and
+for one that runs every few hours not a whole second round.
+One rule says how soon that can be: more than one round and the time that a round may take (half of it, and at most a minute). Until the
+next round is over, the last one has to speak for the script. With less, a healthy script would have a gap in each round.
+The same time says how old a number can be. So when one system is missing in an answer that came, its last number also counts for that long.
 
 ## The live screen
 

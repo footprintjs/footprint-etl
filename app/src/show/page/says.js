@@ -99,7 +99,7 @@ function baseSays() {
   const newest = now.scripts.map(last).filter(Boolean).sort((a, b) => b.until - a.until)[0];
   if (!newest) return { bad: false, text: 'nothing has gone to it so far' };
   if (newest.not_taken > 0) return { bad: false, text: 'nobody knows right now' };
-  return { bad: false, text: `took the last ${newest.lines === null ? 'packed lines' : count(newest.lines, 'line', 'lines')} in ${newest.slowest_ms} ms` };
+  return { bad: false, text: `took the last ${newest.lines === null ? 'lines' : count(newest.lines, 'line', 'lines')} in ${newest.slowest_ms} ms` };
 }
 function collectorSays() {
   const c = now.collector;

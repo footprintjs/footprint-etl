@@ -60,6 +60,22 @@ fn sixty_four() -> usize {
     64
 }
 
+/// The same for the settings and for a kit.
+pub(crate) fn rhythm(name: &str, every_s: i64, late_after_s: Option<i64>) -> Result<Rhythm, String> {
+    if !is_script(name) {
+        return Err("the name of a script can have letters, digits, points and lines, and it stands in an address".into());
+    }
+    if !(1..=A_YEAR).contains(&every_s) {
+        return Err(format!("the script {name:?} needs the seconds between two of its starts, and at most a year"));
+    }
+    let rhythm = Rhythm::every(every_s * 1000);
+    let Some(late) = late_after_s else { return Ok(rhythm) };
+    let soonest = || (every_s * 1000 + rhythm.together()) / 1000;
+    Some(late).filter(|late| *late <= 3 * A_YEAR).and_then(|late| rhythm.late_after(late * 1000)).ok_or_else(|| {
+        format!("the script {name:?} can only be late after more than {} seconds, and at most three years. Until then its next round may still be on its way", soonest())
+    })
+}
+
 pub struct Passing {
     pub listen: String,
     pub database: String,
@@ -77,20 +93,11 @@ impl OnePass {
         let say = |why: &str| format!("in \"pass\": {why}");
         let mut scripts: Vec<(String, Rhythm)> = vec![];
         for OneScript { name, every_s, late_after_s } in self.scripts {
-            if !is_script(&name) {
-                return Err(say("the name of a script can have letters, digits, points and lines, and it stands in an address"));
-            }
+            let rhythm = rhythm(&name, every_s, late_after_s).map_err(|why| say(&why))?;
             if scripts.iter().any(|(other, _)| *other == name) {
                 return Err(say(&format!("the script {name:?} is there twice")));
             }
-            if !(1..=A_YEAR).contains(&every_s) {
-                return Err(say(&format!("the script {name:?} needs the seconds between two of its starts, and at most a year")));
-            }
-            if late_after_s.is_some_and(|late| !(every_s + 1..=3 * A_YEAR).contains(&late)) {
-                return Err(say(&format!("the script {name:?} can only be late after more seconds than there are between two of its starts, and at most three years")));
-            }
-            let rhythm = Rhythm::every(every_s * 1000);
-            scripts.push((name, late_after_s.map_or(rhythm, |late| rhythm.late_after(late * 1000))));
+            scripts.push((name, rhythm));
         }
         let curl = match self.curl {
             Some(program) => program.ready(folder)?,
@@ -165,7 +172,7 @@ mod tests {
             ("database", json!("me:secret@db")), ("database", json!("https://me:secret@db.example:8086/influx")), ("database", json!("http://localhost:1/x")), ("database", json!("http://db:8086/api/v2/write")), ("database", json!("http://db:8086/write/")), ("limit_s", json!(0)), ("keep_s", json!(0)), ("most_mb", json!(0)),
             ("scripts", json!([{"name": "a/b", "every_s": 1}])), ("scripts", json!([{"name": "a", "every_s": 0}])), ("scripts", json!([{"name": "a", "every_s": 9_223_372_036_854_775_807_i64}])),
             ("scripts", json!([{"name": "a", "every_s": 1}, {"name": "a", "every_s": 1}])), ("curl", json!({"command": []})),
-            ("kind", json!("paper")), ("scripts", json!([{"name": "a", "every_s": 300, "late_after_s": 300}])),
+            ("kind", json!("paper")), ("scripts", json!([{"name": "a", "every_s": 300, "late_after_s": 360}])), ("scripts", json!([{"name": "a", "every_s": 300, "late_after_s": i64::MAX}])),
         ] {
             let why = why(name, value);
             assert!(!why.is_empty() && !why.contains("secret"), "{name}: {why:?}");

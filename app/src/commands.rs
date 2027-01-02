@@ -69,7 +69,7 @@ pub fn command(kit: &Kit, words: &[&str]) -> Result<ExitCode, String> {
         ("pass", []) => {
             let stop = footprint_etl::door::system::listen_for_the_end();
             let pass = settings::wanted(kit, path)?.pass.ok_or("there is no \"pass\" in the settings")?;
-            return passing::open(&pass, &|| stop.load(std::sync::atomic::Ordering::Relaxed)).map(|()| ExitCode::SUCCESS);
+            return passing::open(kit.name, &pass, &|| stop.load(std::sync::atomic::Ordering::Relaxed)).map(|()| ExitCode::SUCCESS);
         }
         _ => (),
     }

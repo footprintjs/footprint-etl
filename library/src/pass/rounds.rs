@@ -15,9 +15,10 @@ impl Rhythm {
     pub const fn every(every: i64) -> Self {
         Self { every, late_after: every.saturating_mul(2).saturating_add(if every < 60_000 { every } else { 60_000 }) }
     }
-    /// For one that is to be missed earlier or later than that.
-    pub fn late_after(self, late_after: i64) -> Self {
-        Self { late_after, ..self }
+    /// For one that is to be missed earlier or later than that. Nothing: that is too soon. Until the next round is over the last one has to
+    /// speak for it, so with less than this every healthy script would be late for a moment in each round.
+    pub fn late_after(self, late_after: i64) -> Option<Self> {
+        (late_after > self.every.saturating_add(self.together())).then_some(Self { late_after, ..self })
     }
     /// So far apart two passes of one round can be.
     pub fn together(self) -> i64 {
@@ -42,8 +43,10 @@ pub struct Round {
     pub until: i64,
     /// All of them. Only the last ones are kept one by one.
     pub count: usize,
-    /// What the database took. Nothing: something was packed, so nobody can count it.
+    /// What the database took. Nothing: something was packed, so nobody can count it, or `is_unread`.
     pub lines: Option<usize>,
+    /// Our adapter broke at a part of it.
+    pub is_unread: bool,
     pub not_taken: usize,
     pub slowest: i64,
     /// The last one that the database did not take.
@@ -95,13 +98,14 @@ impl Rounds {
                     self.all.pop_front();
                     (n, self.first) = (n - 1, self.first.saturating_sub(1));
                 }
-                self.all.insert(n, Round { passes: VecDeque::new(), from, until, count: 0, lines: Some(0), not_taken: 0, slowest: 0, trouble: None });
+                self.all.insert(n, Round { passes: VecDeque::new(), from, until, count: 0, lines: Some(0), is_unread: false, not_taken: 0, slowest: 0, trouble: None });
                 n
             }
         };
         let round = &mut self.all[n];
         (round.from, round.until) = (round.from.min(from), round.until.max(until));
         round.count += 1;
+        round.is_unread |= done.begun.is_unread;
         round.slowest = round.slowest.max(done.ms);
         if done.took == Took::Yes {
             round.lines = round.lines.zip(done.begun.lines).map(|(all, more)| all + more);
@@ -130,7 +134,7 @@ mod tests {
     use crate::pass::Begun;
 
     fn done(at: i64, lines: Option<usize>, took: Took) -> Done {
-        Done { begun: Begun { id: format!("{at}-0"), from: Some("disks".into()), at, lines, bytes: 1 }, took, code: None, ms: 10, copy: true }
+        Done { begun: Begun { id: format!("{at}-0"), from: Some("disks".into()), at, lines, bytes: 1, is_unread: false }, took, code: None, ms: 10, copy: true }
     }
 
     #[test]
@@ -222,7 +226,8 @@ mod tests {
     fn a_script_is_late_after_two_rounds_and_a_little_patience() {
         assert_eq!([5_000, 300_000, 14_400_000].map(|every| (Rhythm::every(every).together(), Rhythm::every(every).oldest())), [(2500, 15_000), (60_000, 660_000), (60_000, 28_860_000)]);
         // Or when somebody says so. What belongs together stays the same.
-        let seldom = Rhythm::every(14_400_000).late_after(15_000_000);
+        let seldom = Rhythm::every(14_400_000).late_after(15_000_000).unwrap();
         assert_eq!((seldom.together(), seldom.oldest()), (60_000, 15_000_000));
+        assert_eq!([(300_000, 360_000), (300_000, 360_001), (10_000, 15_000), (10_000, 15_001)].map(|(every, late)| Rhythm::every(every).late_after(late).is_some()), [false, true, false, true]);
     }
 }

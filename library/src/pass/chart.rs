@@ -55,7 +55,7 @@ impl Counter {
             return copy;
         }
         let kept = match &self.begun {
-            None | Some((Begun { from: None, .. } | Begun { lines: Some(0), .. }, _)) => false,
+            None | Some((Begun { from: None, .. } | Begun { lines: Some(0), .. } | Begun { is_unread: true, .. }, _)) => false,
             Some((Begun { id, from: Some(from), lines, .. }, times)) => {
                 let body = lines.map(|_| (&*self.request.body, *times));
                 self.journal.copy(from, id, body).is_ok() && body.is_some()
