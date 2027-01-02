@@ -5,7 +5,7 @@ from copy import deepcopy
 from dataclasses import dataclass, field, replace
 from health import health
 from messages import it_begins, it_is_over, text, trouble_json
-from words import AGAIN, Gap, same
+from words import AGAIN, CALM, Gap, same
 
 EVER = -(10 ** 15)
 HOUR = 3600
@@ -181,6 +181,15 @@ class Book:
             return state is None or isinstance(state, Gap) and state.kind == 'off_the_list'
         return [name for name in self.under(('source', source), 'thing') if not is_off(name)]
 
+    def numbers_so_far(self, source):
+        """Who had which numbers, and which numbers anybody had, also somebody who is on no list any more."""
+        path, places = ('source', source['name'], 'thing'), {value['name']: n for n, value in enumerate(source['values'])}
+        of = {name: set() for name in self.under(path[:2], 'thing')}
+        for series, rows in self.rows.items():
+            if len(series) == 6 and series[:3] == path and series[5] in places and any(not isinstance(state, Gap) for _, state, _ in rows):
+                of[series[3]].add(places[series[5]])
+        return of, set().union(*of.values()), True
+
     def hour(self, at):
         """The hour that this moment lies in: from a full hour on the wall of that time, or from where somebody set the clock."""
         n = max(0, bisect_right(self.clock, at, key=lambda row: row[0]) - 1)
@@ -273,21 +282,21 @@ def counted(lines):
     return left or lines
 
 
-def read_after(changes, lines, source, expected):
+def read_after(changes, lines, source, expected, had):
     """The same after the transforms of this source."""
     lines, more = change(changes, lines, source, lambda some, n, limits: one_value([(*dated(line, limits), line) for line in some], n, limits))
     if lines is None:
         kind, detail, facts = more
         return Reading(Gap(kind, detail, **facts))
-    reading = read(lines, source, expected)
+    reading = read(lines, source, expected, had)
     if more:
         # After new names nobody can say that somebody was not in the answer, or was left out.
         reading.things = [(name, Gap('transform_gave_none') if isinstance(state, Gap) and state.kind in ('not_there', 'transform_left_out') else state, values) for name, state, values in reading.things]
     return reading
 
 
-def read(answer, source, expected):
-    """From the lines of an answer to what holds now."""
+def read(answer, source, expected, had):
+    """From the lines of an answer to what holds now. `had`: what is known of the numbers that came before, see `numbers_so_far`."""
     by_name = {}
     for line in answer:
         by_name.setdefault(line['n'], []).append((*dated(line, source), line))
@@ -312,9 +321,22 @@ def read(answer, source, expected):
     things = []
     for name in sorted(expected) + new:
         things.append((name, *(one_thing(by_name[name], values, source) if name in by_name else (Gap('not_there', **facts), []))))
+    if learns:
+        things = [(name, state, [never(name, n, number, things, had) for n, number in enumerate(numbers)]) for name, state, numbers in things]
     looked_at = sum(kind == 'good' for name in [*expected, *new] for kind, *_ in counted(by_name.get(name, [])))
     all_lines = sum(len(counted(lines)) for lines in by_name.values())
     return Reading(sum(not isinstance(state, Gap) for _, state, _ in things), things, not_used=all_lines - looked_at)
+
+
+def never(name, n, number, things, had):
+    """Whoever never had a number does not miss it, when somebody else has or had it. `had`: for each name that is known the places of its
+    numbers, then those that anybody had, and whether it is known who never came."""
+    of, anybody, is_all_known = had
+    if not isinstance(number, Gap) or number.kind != 'no_value':
+        return number
+    has_had_it = n in of[name] if name in of else not is_all_known
+    is_somebody = not is_all_known or n in anybody or any(n < len(numbers) and not isinstance(numbers[n], Gap) for _, _, numbers in things)
+    return number if has_had_it or not is_somebody else Gap('never_had')
 
 
 def crowd(by_name, values, keep):
@@ -351,7 +373,7 @@ class Program:
         self.before = self.notes.line
         self.line = self.notes.line or Line(0, 0, now)
         self.took, self.first, self.set = None, True, 0
-        self.expected, self.known = None, {}
+        self.expected, self.known, self.had = None, {}, {}
         self.opened = False
         world.is_ours = True                     # it has whatever lies there
         self.look_for_the_book()
@@ -554,6 +576,7 @@ class Program:
         if refused is None:
             self.save(m, readings)
             self.known = {source['name']: self.w.book.learned(source['name']) for source in self.sources}
+            self.had = {source['name']: self.w.book.numbers_so_far(source) for source in self.sources}
         w.edge('save', 'end')
         w.edge('how-did-it-end', 'start')
         notes.looks += 1
@@ -592,8 +615,17 @@ class Program:
         name, gone = source['name'], source.get('gone') or []
         if book_is_there:
             self.known[name] = self.w.book.learned(name)
+            self.had[name] = self.w.book.numbers_so_far(source)
         else:
             noted = [o.who[1] for o in self.notes.open if o.area == 'numbers' and len(o.who) > 1 and o.who[0] == name]
+            of, anybody, is_all_known = self.had.get(name, ({}, set(), False))
+            # Of somebody whom only the notebook knows, it also knows which numbers never came. All others may have been there.
+            places = {value['name']: n for n, value in enumerate(source['values'])}
+            new = {thing: {*places.values()} for thing in noted if thing not in self.known.get(name, [])}
+            for o in self.notes.open:
+                if o.area == 'numbers' and o.who[0:1] == (name,) and len(o.who) > 2 and o.who[1] in new and o.trouble[0] == 'never_had':
+                    new[o.who[1]].discard(places.get(o.who[2]))
+            self.had[name] = {**of, **new}, anybody, is_all_known
             self.known[name] = {*self.known.get(name, []), *noted}
         return sorted({*self.known[name]} - {*gone})
 
@@ -659,7 +691,8 @@ class Program:
         waited = w.steady - begun
         self.leave_alone(name, self.rest(before, None if answer else failure, m.at))
         if answer:
-            return read_after(source['changes'], answer['lines'], source, self.expected[n]) if source.get('changes') else read(answer['lines'], source, self.expected[n])
+            had = self.had.get(source['name'])
+            return read_after(source['changes'], answer['lines'], source, self.expected[n], had) if source.get('changes') else read(answer['lines'], source, self.expected[n], had)
         facts, detail, number = {'tries': tries, 'failed': failed, 'waited_ms': waited}, None, failure.get('number')
         if failure['fail'] == 'script_failed' and number is not None:
             detail = ('code', number)
@@ -829,7 +862,7 @@ class Program:
             # What hung under a trouble that is over has been missing just as long.
             parent = next((before[key[0], up] for up in above(key[1]) if (key[0], up) in before), None)
             if parent:
-                new.append(replace(parent, who=key[1], trouble=state.trouble, hidden=False))
+                new.append(replace(parent, who=key[1], trouble=state.trouble, hidden=False, told=parent.told and state.kind not in CALM))
             else:
                 new.append(Open(key[0], key[1], state.trouble, m.at, m.wall, notes.looks - 1))
         for o in notes.open:
@@ -839,7 +872,7 @@ class Program:
                 o.first_look += 1
                 kept.append(o)
                 continue
-            o.told = o.told or any((o.area, up) in told_above for up in above(o.who))
+            o.told = o.told or o.trouble[0] not in CALM and any((o.area, up) in told_above for up in above(o.who))
             o.hidden = any((o.area, up) in now for up in above(o.who))
             if not is_there and not self.is_asked(o, readings):
                 # Whoever is on no list is not missing, also while something further up is.
@@ -881,10 +914,10 @@ class Program:
         notes, s = self.notes, self.s
         def long_enough(o):
             return o.area != 'numbers' or (notes.looks - o.first_look >= s['misses'] and m.at - o.since >= s['seconds'])
-        new = [o for o in notes.open if not o.told and not o.hidden and long_enough(o)]
+        new = [o for o in notes.open if not o.told and not o.hidden and o.trouble[0] not in CALM and long_enough(o)]
         for area in ('program', 'database', 'rows', 'numbers'):
             back = [o for o in over if o.area == area and o.told and not o.hidden]
-            still = [o for o in notes.open if o.area == area and o.told and not o.hidden]
+            still = [o for o in notes.open if o.area == area and o.told and not o.hidden and o.trouble[0] not in CALM]
             begins = [o for o in new if o.area == area]
             if back:
                 notes.out.append(it_is_over(area, back, still, m))

@@ -90,6 +90,7 @@ mod tests {
             ("no_lines", "empty", "no-match", "the_answer"),
             ("not_there", "not_in_answer", "no-match", "the_answer"),
             ("no_value", "not_in_answer", "no-match", "the_answer"),
+            ("never_had", "nothing_yet", "not-collected", "the_answer"),
             ("no_number", "unreadable", "invalid-data", "the_answer"),
             ("no_time", "unreadable", "invalid-data", "the_answer"),
             ("different", "two_answers", "ambiguous", "the_answer"),

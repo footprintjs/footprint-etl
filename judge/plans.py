@@ -203,6 +203,8 @@ class System:
         self.all = listed + d.sample(others, d.randint(0, 2)) if listed else d.sample(NAMES, d.randint(1, 7)) if not one['keep'] else d.sample(NAMES, d.randint(2, 12)) + [f'vm-{n}' for n in range(d.randint(0, 12))]
         self.there = set(d.some(self.all, len(self.all) * 2 // 3))
         self.numbers = {name: [self.number() for _ in range(4)] for name in self.all}
+        # Some never have one of the numbers that the others have.
+        self.lacks = {name: d.randrange(4) for name in self.all if d.chance(.25)}
         self.big = d.chance(.1)
 
     def number(self):
@@ -218,6 +220,9 @@ class System:
             name = d.pick(self.all)
             if d.chance(.4):
                 self.there ^= {name}
+            elif d.chance(.1):
+                # From now on it has the number that it never had, or it lacks one that it had.
+                self.lacks.pop(name) if name in self.lacks else self.lacks.update({name: d.randrange(4)})
             else:
                 self.numbers[name][d.randrange(4)] = self.number()
 
@@ -246,6 +251,8 @@ class System:
             for n in range(4):
                 if d.chance(strange):
                     v[n] = d.pick([None, None, 'x'])
+            if name in self.lacks:
+                v[self.lacks[name]] = None
             lines.append({'n': name, 'v': v, **more})
         for name in sorted(self.there):
             line(name, **self.stamp(strange))

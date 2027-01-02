@@ -29,7 +29,7 @@ pub struct Says {
     /// The field with the number of seconds after which it wants to be asked again.
     pub after: Option<String>,
 }
-pub(super) const BETWEEN: &str = " / ";
+const BETWEEN: &str = " / ";
 
 impl Format {
     /// Everything that the text says. When it says nothing about any thing, but why, then that is the answer. `times`: the word of the
@@ -61,7 +61,7 @@ impl Format {
                 return;
             }
             let why = self.says.as_ref().and_then(|says| says.kind(&row));
-            let thing = self.thing(&row);
+            let thing = thing(&row, &self.thing_from);
             match (why, &self.says) {
                 (Some(kind), Some(says)) if thing == Thing::Nobody => said = said.or(says.failure(kind, &row)),
                 _ => lines.push(self.line(&row, thing, why)),
@@ -93,16 +93,16 @@ impl Format {
     pub(crate) fn unusable(&self) -> Line {
         Line { thing: "".into(), series: None, time: Stamp::None, why: None, values: vec![Field::NotThere; self.fields.len()] }
     }
-
-    fn thing(&self, row: &Row) -> Thing {
-        let names: Vec<_> = self.thing_from.iter().map(|label| row.label(label)).collect();
-        if names.iter().all(Option::is_none) {
-            return Thing::Nobody;
-        }
-        // "a / b" and "c" would look like "a" and "b / c".
-        let is_clear = |name: &Option<&str>| name.is_some_and(|n| names.len() == 1 || !n.contains(BETWEEN));
-        if names.iter().all(is_clear) { Thing::Named(names.into_iter().flatten().collect::<Vec<_>>().join(BETWEEN)) } else { Thing::Unclear }
+}
+/// Whom is this line about? `thing_from`: the labels that together are its name.
+pub(super) fn thing(row: &Row, thing_from: &[String]) -> Thing {
+    let names: Vec<_> = thing_from.iter().map(|label| row.label(label)).collect();
+    if names.iter().all(Option::is_none) {
+        return Thing::Nobody;
     }
+    // "a / b" and "c" would look like "a" and "b / c".
+    let is_clear = |name: &Option<&str>| name.is_some_and(|n| names.len() == 1 || !n.contains(BETWEEN));
+    if names.iter().all(is_clear) { Thing::Named(names.into_iter().flatten().collect::<Vec<_>>().join(BETWEEN)) } else { Thing::Unclear }
 }
 /// So that the value `1,b=2` does not look like one more label.
 fn protected(text: &str) -> Cow<'_, str> {
@@ -112,7 +112,7 @@ fn protected(text: &str) -> Cow<'_, str> {
     text.chars().flat_map(|sign| matches!(sign, '\\' | ',' | '=' | ' ').then_some('\\').into_iter().chain([sign])).collect::<String>().into()
 }
 #[derive(PartialEq, Eq)]
-enum Thing {
+pub(super) enum Thing {
     Named(String),
     /// Only a part of its name is there, or the name could be two names.
     Unclear,

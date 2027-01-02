@@ -155,8 +155,8 @@ there for days, and the speed was measured only on the Mac.
 
 Three ways to say who has to come:
 
-- **a fixed list** (`listed`)
-- **learned** (`learned`): whoever came is expected from then on. Whoever left for good goes on the list `gone`. When it is taken off
+- **a fixed list** (`listed`): everybody on it has to have all numbers
+- **learned** (`learned`): whoever came is expected from then on, with the numbers that it has had. Whoever left for good goes on the list `gone`. When it is taken off
   that list, it is expected again as soon as it comes
 - **things that come and go** (`come_and_go`): only the biggest get rows, but everybody is added up for each hour, so no question about
   them ends in a guess. `{"come_and_go": {}}` keeps a row for everybody. Nobody is missed, so it is right for events, sessions and jobs

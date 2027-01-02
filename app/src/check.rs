@@ -22,7 +22,7 @@ pub fn check(app: &App) -> Result<bool, String> {
             Some(Err(failure)) => failure.gap(Facts::default()).into(),
             Some(Ok(came)) => {
                 let now = time.clocks().wall;
-                app.transforms[place].then_sort(came, source, &on_the_list(source), asking.age, now)
+                app.transforms[place].then_sort(came, source, &on_the_list(source).into(), asking.age, now)
             }
         };
         let missing = missing(source, &reading);

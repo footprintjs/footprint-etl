@@ -249,6 +249,12 @@ pub struct Arriving {
     /// The name that its lines begin with, and the fields that are read.
     pub line: String,
     pub fields: Vec<String>,
+    pub thing_from: Vec<String>,
+    pub things: Things,
+    /// After this a number is too old, in thousandths of a second. Somebody has said it, or it goes by the script.
+    pub oldest: i64,
+    pub has_own_oldest: bool,
+    pub is_transformed: bool,
 }
 pub fn read(kit: &Kit, path: &Path) -> Result<App, String> {
     read_with(kit, path, None)
@@ -270,8 +276,10 @@ pub fn read_with(kit: &Kit, path: &Path, instead: Option<&Path>) -> Result<App, 
         let name = source.name.clone();
         let values = source.values.iter().map(|v| v.field.as_ref().unwrap_or(&v.name));
         let fields: Vec<String> = values.chain(source.reads.iter().map(|r| r.field.as_ref().unwrap_or(&r.name))).cloned().collect();
-        arriving.extend(source.arrives.iter().map(|script| Arriving { source: name.clone(), script: script.clone(), line: source.line.clone(), fields: fields.clone() }));
+        let (script, line, thing_from) = (source.arrives.clone(), source.line.clone(), source.thing_from.clone());
+        let (has_own_oldest, is_transformed) = (source.oldest_s.is_some(), !source.transforms.is_empty());
         let (shape, how, source, changes) = one_source(source, file.pace_s, &folder, pass.as_ref(), kit.database(None)?).map_err(|e| format!("in the source {name:?}: {e}"))?;
+        arriving.extend(script.map(|script| Arriving { source: name, script, line, fields, thing_from, things: shape.things.clone(), oldest: how.age.oldest, has_own_oldest, is_transformed }));
         shapes.push(shape);
         asking.push(how);
         sources.push(source);

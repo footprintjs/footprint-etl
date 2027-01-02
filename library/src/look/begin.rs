@@ -28,7 +28,7 @@ pub(super) fn begin(s: &mut Scope<'_>) -> Result<()> {
     match known {
         Ok(names) => now.expected = names,
         Err(gap) => {
-            now.expected = expected::without_the_book(&desk.settings, &now.expected, &desk.pocket().notes.open);
+            now.expected = expected::without_the_book(&desk.settings.shape, &now.expected, &desk.pocket().notes.open);
             now.refused = Some(gap);
         }
     }

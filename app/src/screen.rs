@@ -14,6 +14,10 @@ pub fn trouble(line: impl Display) {
 pub fn answer(text: impl Display) -> Result<(), String> {
     write(stdout(), text)
 }
+/// Text from outside. Signs that would steer the screen are shown, and it does not follow them.
+pub fn visible(text: &str) -> String {
+    text.chars().map(|sign| if sign.is_control() { sign.escape_default().to_string() } else { sign.to_string() }).collect()
+}
 fn write(mut to: impl Write, text: impl Display) -> Result<(), String> {
     match writeln!(to, "{text}").and_then(|()| to.flush()) {
         // Whoever reads it has had enough, as `head -1` does.

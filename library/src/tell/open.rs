@@ -76,13 +76,13 @@ pub fn compare(open: &mut Vec<Open>, missing: Vec<Missing>, now: Moment, shown: 
             }
         };
         open.push(match above {
-            Some(above) => Open { who: m.who, trouble: m.trouble, hidden: false, ..above.clone() },
+            Some(above) => Open { who: m.who, trouble: m.trouble, hidden: false, told: above.told && !m.trouble.kind.is_calm(), ..above.clone() },
             None => Open { area: m.area, who: m.who, trouble: m.trouble, since: now.at, wall: now.wall, from: now.looks, told: false, hidden: false },
         });
     }
     let name = |o: &Open| (o.area, o.who.clone());
     let is_missing: Names = before.iter().zip(&stays).filter(|(_, stays)| **stays).map(|(o, _)| name(o)).chain(open.iter().map(name)).collect();
-    // Who heard about a source heard about everything in it.
+    // Who heard about a source heard about everything in it. But not about what nobody misses.
     let was_told: Names = before.iter().filter(|o| o.told && !o.hidden).map(name).collect();
     let (mut kept, mut over) = (vec![], vec![]);
     for (mut old, stays) in before.into_iter().zip(stays) {
@@ -92,7 +92,7 @@ pub fn compare(open: &mut Vec<Open>, missing: Vec<Missing>, now: Moment, shown: 
             kept.push(old);
             continue;
         }
-        (old.hidden, old.told) = (is_under(&is_missing, &old), old.told || is_under(&was_told, &old));
+        (old.hidden, old.told) = (is_under(&is_missing, &old), old.told || !old.trouble.kind.is_calm() && is_under(&was_told, &old));
         if shown == Shown::OffTheList {
             old.trouble = Kind::OffTheList.into();
             old.hidden = false;
@@ -176,6 +176,21 @@ mod tests {
         assert_eq!(open[2].who, "s");
         assert_eq!(look(&mut open, 2, &["s/a", "t/a"]), ["s"]);
         assert_eq!(open.iter().map(|o| (o.who.replace('\u{1f}', "/"), o.told, o.hidden)).collect::<Vec<_>>(), [("s/a".into(), true, false), ("t/a".into(), false, false)]);
+    }
+
+    /// The source is back, and one of its systems has never had a number of the others. Nobody misses that, so nobody has heard of it.
+    #[test]
+    fn what_nobody_misses_is_told_by_nobody() {
+        let mut open = vec![];
+        let now = |open: &mut Vec<Open>, n: i64, all: &[(&str, Kind)]| {
+            let missing = all.iter().map(|(who, kind)| Missing { area: Area::Numbers, who: who.replace('/', "\u{1f}"), trouble: (*kind).into() }).collect();
+            compare(open, missing, Moment { at: n, wall: n, looks: n }, |_| Shown::Tried).len()
+        };
+        now(&mut open, 0, &[("s/a/w", Kind::NeverHad)]);
+        now(&mut open, 1, &[("s", Kind::Limit)]);
+        open[1].told = true;
+        assert_eq!(now(&mut open, 2, &[("s/a/w", Kind::NeverHad), ("s/b/w", Kind::NeverHad), ("s/b/v", Kind::NoValue)]), 1);
+        assert_eq!(open.iter().map(|o| (o.who.replace('\u{1f}', "/"), o.told)).collect::<Vec<_>>(), [("s/a/w".into(), false), ("s/b/w".into(), false), ("s/b/v".into(), true)]);
     }
 
     /// Finding: somebody was taken off the list while the whole source was silent, and stayed "missing" until the source was back.

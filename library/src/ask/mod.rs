@@ -2,11 +2,13 @@
 //! few words why not. There is no place for any other text, so a password in an error can never get
 //! into our facts.
 mod call;
+mod expected;
 mod number;
 mod recorder;
 mod rest;
 mod sort;
 pub use call::{Calls, GRACE, Here, InTime};
+pub use expected::Expected;
 pub use number::number;
 pub use recorder::{Heard, Recorder, WAITED};
 pub use rest::{Rest, rest};

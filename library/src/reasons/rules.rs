@@ -21,7 +21,7 @@ const TABLE: &[(Why, &[Kind])] = &[
     (Why::CutOff, &[Kind::CutOff]),
     (Why::NoSignOfLife, &[Kind::Silent]),
     (Why::NotSaved, &[Kind::Disk, Kind::Lost]),
-    (Why::NothingYet, &[Kind::NothingYet, Kind::NeverCame]),
+    (Why::NothingYet, &[Kind::NothingYet, Kind::NeverCame, Kind::NeverHad]),
     (Why::NobodyAsked, &[Kind::Stopped, Kind::Late, Kind::OffTheList]),
     // Whatever is left is unknown: a script that failed without a word, or too many troubles.
 ];

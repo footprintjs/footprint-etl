@@ -652,20 +652,32 @@ a check looks for that in all files of the library.
 5. **Proof:** the checks have a second, invented database that is different in everything: another address, one JSON text for many
    lines, times as texts. The door, the looks and `learn` work with it, and nothing in them was changed for that.
 
-**What `learn` may expect.** To expect something is a claim, and when it is wrong, somebody hears of a trouble that is none. So a proposal
-expects only what the lines have shown, and it goes by the same rule as the looks: in each round of a script everybody comes, with all of
-their numbers.
+**What `learn` may expect.** To expect something is a claim, and when it is wrong, somebody hears of a trouble that is none. Two rules
+keep that from happening.
+
+*The looks know who has ever had which number.* Where things are learned, their numbers are learned, too. When a line of a thing comes
+without a number that this thing has never had, while others have it, the answer is `never_had`: it is written down, and nobody is told. As
+soon as it has had the number once, it can miss it. A number that *nobody* has ever had stays a trouble, because then its name in the
+settings is probably wrong. On a fixed list everybody has to have all numbers, because somebody has said so. So `learn` leaves no number
+out.
+
+*`learn` counts how the lines came*, in all rounds of which there are copies, and by the time that stands in the lines:
 
 | What the rounds show | What is proposed |
 |---|---|
-| everybody had this number each time | it is expected |
-| somebody did not have it, at least once | it is left out, and `learn` says so |
-| some have not come for longer than the script may be late | they are still learned, and `learn` asks whether they have ended: a system that is down looks the same |
-| some have left like that, and others have joined as late as that | they come and go: nobody is expected |
-| no number was there for everybody each time | the same, so that no number gets lost |
+| everybody comes in time | everybody is learned, with all numbers |
+| the numbers of most things get older than those of a script with this timer | the same, with an `oldest_s` that fits |
+| the lines came only once in a longer time | the same, and the `oldest_s` is a guess. It is called one |
+| some have stopped coming | they are still learned, and `learn` names them: a system that is down looks the same |
+| some have stopped and others have begun, together more than half of them | they come and go: nobody is expected |
+| a number is there in less than half of the times of those who have had it | it gets a source of its own, where nobody is expected |
 
-A few rounds cannot show everything. An event that lasts for days looks like a system, and a number that has always been there so far can be
-missing tomorrow. The first is said each time, and the second is then a real piece of news.
+About a source that is there `learn` only says what it sees, and it goes by what somebody has said there already: who is `gone`, and after
+how long a number is too old.
+
+A few rounds cannot show everything. An event that lasts for days looks like a system, and nobody can know from one round how often a line
+comes. Lines that come twice shortly after each other, once in an hour, look as if they came often. Each proposal says what it expects, so
+that somebody who knows better can change it.
 
 What does not fit: a database that is not reached with web requests. The door stands in the way of HTTP. Our own facts stay in SQLite. That
 is our own file, and nobody else has to have it.

@@ -20,6 +20,19 @@ impl Drop for Folder {
 struct Running(Child);
 impl Drop for Running {
     fn drop(&mut self) {
+        // As the computer would do it. Its parts end with it, so nobody writes into our folder any more while it is being removed.
+        let _ = Command::new("/bin/kill").args(["-TERM", &self.0.id().to_string()]).status();
+        let end = Instant::now() + Duration::from_secs(30);
+        while matches!(self.0.try_wait(), Ok(None)) && Instant::now() < end {
+            sleep(Duration::from_millis(10));
+        }
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+impl Running {
+    /// It dies in the middle of everything.
+    fn crash(mut self) {
         let _ = self.0.kill();
         let _ = self.0.wait();
     }
@@ -281,7 +294,7 @@ fn the_screen_is_only_to_look_at_and_only_for_this_computer() {
     assert_eq!(code(format!("GET /../settings.json HTTP/1.1\r\nHost: {screen}\r\n\r\n")), "404");
     assert_eq!(code(format!("GET /source?99 HTTP/1.1\r\nHost: {screen}\r\n\r\n")), "404");
     // What is no trouble is in no list of troubles.
-    assert_eq!(data(screen, "/legend")["calm"], json!(["nothing_yet", "packed"]));
+    assert_eq!(data(screen, "/legend")["calm"], json!(["nothing_yet", "packed", "never_had"]));
     // Whoever connects and says nothing keeps nobody else waiting.
     let _silent: Vec<_> = (0..10).map(|_| TcpStream::connect(screen).unwrap()).collect();
     assert!(get(screen, "/now").is_some());
@@ -400,33 +413,74 @@ fn a_source_that_arrives_needs_its_script() {
     assert!(why(&|_| ()).contains("\"looks\": false"));
 }
 
+/// So many looks one after the other, as the page shows them. `each`: while we wait.
+fn looks(screen: SocketAddr, count: usize, each: impl Fn()) {
+    let mut seen = std::collections::HashSet::new();
+    until("some more looks", || {
+        each();
+        seen.insert(data(screen, "/source?0")["last"]["at"].to_string());
+        seen.len() > count
+    });
+}
+/// A file with copies, as if a script had sent these lines so many seconds ago.
+fn came_before(folder: &Folder, rounds: &[(i64, String)]) {
+    let copies = folder.0.join("etl/pass/copies/disks");
+    std::fs::create_dir_all(&copies).unwrap();
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as i64;
+    for (n, (ago, lines)) in rounds.iter().enumerate() {
+        std::fs::write(copies.join(format!("{}-{n}.ns.lines", now - ago * 1000)), lines).unwrap();
+    }
+}
+fn learned(folder: &Folder) -> Value {
+    serde_json::from_slice(&std::fs::read(folder.0.join("etl/sources.json")).unwrap()).unwrap()
+}
+
 /// Finding: one of two disks never had a temperature. It was learned all the same, and somebody heard that it was missing.
 #[test]
-fn nobody_hears_that_a_number_is_missing_that_was_never_there_for_all() {
+fn nobody_hears_that_a_number_is_missing_that_was_never_there() {
     let (base, _) = database();
     let (folder, door, screen) = ready(base);
+    // Two looks and a second are enough for a message here, so a wrong one would be there soon.
+    folder.settings(|settings| {
+        settings["tell"]["misses"] = json!(2);
+        settings["tell"]["seconds"] = json!(1);
+    });
     let lines = "disk,name=one free=1.5,heat=30\ndisk,name=two free=2";
-    let first = folder.up();
-    until("the door is open", || TcpStream::connect(door).is_ok());
-    save(door, lines).unwrap();
-    until("there is a copy", || folder.says(&["learn", "etl/settings.json"]).1.contains("\"disk\": not everybody had heat each time, so that is left out"));
-    drop(first);
-    until("the door is closed", || TcpStream::connect(door).is_err() && TcpStream::connect(screen).is_err());
+    came_before(&folder, &[(5, lines.into())]);
+    let (well, said) = folder.says(&["learn", "etl/settings.json"]);
+    assert!(well && said.contains("disks: \"disk\" has 2 things, named by name, with free, heat\n"), "{said}");
     let _up = folder.up();
-    until("the door is open again", || TcpStream::connect(door).is_ok());
+    until("the door is open", || TcpStream::connect(door).is_ok());
     let things = || data(screen, "/source?0")["last"]["things"].clone();
-    until("both are there", || {
-        save(door, lines).unwrap();
-        things().as_array().is_some_and(|things| things.len() == 2)
-    });
-    // A message is made only when it is missing at two looks, and there is one each second.
-    let mut looks = std::collections::HashSet::new();
-    until("some more looks", || {
-        looks.insert(data(screen, "/source?0")["last"]["at"].to_string());
-        looks.len() > 5
-    });
-    assert_eq!(data(screen, "/now")["troubles"], 0);
-    assert!(!folder.0.join("etl/messages.jsonl").exists(), "{}", std::fs::read_to_string(folder.0.join("etl/messages.jsonl")).unwrap());
+    until("both are there", || save(door, lines).is_some() && things().as_array().is_some_and(|things| things.len() == 2));
+    looks(screen, 6, || drop(save(door, lines)));
+    assert_eq!(data(screen, "/now")["troubles"], 0, "{}", things());
+    let messages = || std::fs::read_to_string(folder.0.join("etl/messages.jsonl")).unwrap_or_default();
+    assert_eq!(messages(), "");
+    // Why it has none is written down all the same.
+    assert!(things().to_string().contains("never_had"), "{}", things());
+    // The other one did have it. So now it is missing, and only there.
+    until("somebody hears of it", || save(door, "disk,name=one free=1.5\ndisk,name=two free=2").is_some() && !messages().is_empty());
+    assert!(messages().contains("disk / one / heat") && !messages().contains("two"), "{}", messages());
+}
+
+/// Finding: lines that come less often than the others were missed each time in between.
+#[test]
+fn lines_that_come_seldom_are_not_missed_in_between() {
+    let (base, _) = database();
+    let (folder, _, screen) = ready(base);
+    // The script comes each five seconds, and `quota` only each forty. It came last twenty seconds ago.
+    let lines = |ago: i64| format!("disk,name=one free=1{}", if ago % 40 == 20 { "\nquota,name=one used=1" } else { "" });
+    came_before(&folder, &(0..=12).rev().map(|n| (n * 5, lines(n * 5))).collect::<Vec<_>>());
+    let said = folder.says(&["learn", "etl/settings.json"]).1;
+    assert!(said.contains("disks: \"quota\": its numbers get older than those of a script with this timer"), "{said}");
+    let found = learned(&folder);
+    assert_eq!((&found[1]["things"], &found[1]["oldest_s"], &found[0]["oldest_s"]), (&json!({"learned": {}}), &json!(50), &Value::Null));
+    let _up = folder.up();
+    until("the page is there", || data(screen, "/source?1")["last"]["things"].as_array().is_some_and(|things| things.len() == 1));
+    looks(screen, 3, || ());
+    let quota = data(screen, "/source?1")["last"].clone();
+    assert!(!quota.to_string().contains("\"old\""), "{quota}");
 }
 
 /// Whoever reads the copies sees more than one round of them: some jobs have ended, and others have begun.
@@ -434,22 +488,69 @@ fn nobody_hears_that_a_number_is_missing_that_was_never_there_for_all() {
 fn what_ends_by_itself_is_not_expected() {
     let (base, _) = database();
     let (folder, _, _) = ready(base);
-    let copies = folder.0.join("etl/pass/copies/disks");
-    std::fs::create_dir_all(&copies).unwrap();
-    for (n, jobs) in [&[1, 2][..], &[2], &[2], &[2], &[2, 3]].iter().enumerate() {
-        let lines: Vec<String> = jobs.iter().map(|job| format!("job,id=n{job} cpu=1")).chain(["disk,name=one free=1".into()]).collect();
-        std::fs::write(copies.join(format!("{}-{n}.ns.lines", 1_798_621_200_000 + n as i64 * 5_000)), lines.join("\n")).unwrap();
-    }
+    // A disk that did not come in the last two rounds is not late yet.
+    let rounds = [(&[1, 2][..], 2), (&[2], 2), (&[2], 2), (&[2], 1), (&[2, 3], 1)];
+    let lines = |jobs: &[i32], disks: i32| jobs.iter().map(|job| format!("job,id=n{job} cpu=1")).chain((0..disks).map(|n| format!("disk,name=d{n} free=1"))).collect::<Vec<_>>().join("\n");
+    came_before(&folder, &rounds.iter().enumerate().map(|(n, (jobs, disks))| (20 - n as i64 * 5, lines(jobs, *disks))).collect::<Vec<_>>());
     let said = folder.says(&["learn", "etl/settings.json"]).1;
-    assert!(said.contains("\"job\": some have left (n1) and others have joined (n3)"), "{said}");
-    assert!(said.contains("Where it says \"learned\", whoever comes is expected from then on"), "{said}");
-    let found: Value = serde_json::from_slice(&std::fs::read(folder.0.join("etl/sources.json")).unwrap()).unwrap();
-    let kinds: Vec<_> = found.as_array().unwrap().iter().map(|one| (one["line"].as_str().unwrap(), one["things"].clone())).collect();
-    assert_eq!(kinds, [("disk", json!({"learned": {}})), ("job", json!({"come_and_go": {}}))]);
+    assert!(said.contains("\"job\": 2 of its 3 things came or went in the time of which there are copies (n1, n3). So nobody is expected"), "{said}");
+    assert!(said.contains("Where it says \"learned\", whoever comes is expected from then on") && !said.contains("stopped coming"), "{said}");
+    let kinds: Vec<_> = learned(&folder).as_array().unwrap().iter().map(|one| (one["line"].as_str().unwrap().to_owned(), one["things"].clone())).collect();
+    assert_eq!(kinds, [("disk".to_owned(), json!({"learned": {}})), ("job".to_owned(), json!({"come_and_go": {}}))]);
+    assert!(folder.says(&["learn", "etl/settings.json"]).1.starts_with("There is nothing new."));
+    // Only the jobs are new now. It says nothing about the disks, which somebody has looked over already.
+    let disks: Vec<Value> = learned(&folder).as_array().unwrap().iter().filter(|one| one["line"] == "disk").cloned().collect();
+    std::fs::write(folder.0.join("etl/sources.json"), json!(disks).to_string()).unwrap();
+    let said = folder.says(&["learn", "etl/settings.json"]).1;
+    assert!(said.contains("\"job\": 2 of its 3 things") && !said.contains("Where it says"), "{said}");
     // What somebody has made of it stays. But it is said when the lines show something else.
-    std::fs::write(folder.0.join("etl/sources.json"), serde_json::to_vec(&json!([{"name": "jobs", "arrives": "disks", "line": "job", "thing_from": ["id"], "things": {"learned": {}}, "values": [{"name": "cpu", "what": "x"}]}])).unwrap()).unwrap();
+    let jobs = |script: &str| json!([{"name": "jobs", "arrives": script, "line": "job", "thing_from": ["id"], "things": {"learned": {}}, "values": [{"name": "cpu", "what": "x"}]}]);
+    std::fs::write(folder.0.join("etl/sources.json"), jobs("disks").to_string()).unwrap();
     let said = folder.says(&["learn", "etl/settings.json"]).1;
-    assert!(said.contains("\"jobs\": 1 of its 3 things have stopped coming (n1)") && said.contains("new \"name\""), "{said}");
+    assert!(said.contains("\"jobs\": 2 of its 3 things came or went") && said.contains("new \"name\""), "{said}");
+    // The same lines of another script are not these.
+    folder.settings(|settings| settings["pass"]["scripts"].as_array_mut().unwrap().push(json!({"name": "others", "every_s": 5})));
+    std::fs::write(folder.0.join("etl/sources.json"), jobs("others").to_string()).unwrap();
+    assert!(folder.says(&["learn", "etl/settings.json"]).1.contains("disks: \"job\" has 3 things"));
+}
+
+/// Many scripts send one request for each number. All that comes in one round belongs together.
+#[test]
+fn a_round_can_be_many_requests() {
+    let (base, _) = database();
+    let (folder, _, _) = ready(base);
+    let rounds: Vec<_> = [10, 5, 0].into_iter().flat_map(|ago| ["free", "heat", "size"].map(|number| (ago, format!("disk,name=a {number}=1")))).collect();
+    came_before(&folder, &rounds);
+    let said = folder.says(&["learn", "etl/settings.json"]).1;
+    assert!(said.contains("\"disk\" has 1 things, named by name, with free, heat, size\n"), "{said}");
+    assert_eq!(learned(&folder)[0]["things"], json!({"learned": {}}));
+}
+
+/// Somebody has said that these lines are about the computers, and not about each of their jobs. The jobs end, and the computers do not.
+#[test]
+fn whom_the_lines_are_about_stays_as_somebody_has_said_it() {
+    let (base, _) = database();
+    let (folder, _, _) = ready(base);
+    came_before(&folder, &(0..8).map(|n| (35 - n * 5, format!("job,id=n{n},on=big cpu=1"))).collect::<Vec<_>>());
+    let source = |by: &str| json!([{"name": "jobs", "arrives": "disks", "line": "job", "thing_from": [by], "things": {"learned": {}}, "values": [{"name": "cpu", "what": "x"}]}]);
+    std::fs::write(folder.0.join("etl/sources.json"), source("id").to_string()).unwrap();
+    assert!(folder.says(&["learn", "etl/settings.json"]).1.contains("came or went"));
+    std::fs::write(folder.0.join("etl/sources.json"), source("on").to_string()).unwrap();
+    assert!(folder.says(&["learn", "etl/settings.json"]).1.starts_with("There is nothing new."));
+}
+
+/// The lines come from outside, and what stands in them must not steer the screen of whoever reads about them.
+#[test]
+fn strange_names_are_left_out_and_shown_without_their_signs() {
+    let (base, _) = database();
+    let (folder, _, _) = ready(base);
+    came_before(&folder, &[(5, "disk,name=a free=1,a\u{1b}[2Jb=1\nfl\u{1b}[2J,name=a v=1\ndisk,name=b\u{1b}[2J free=1\nroom,na\u{1b}[2Jme=a v=1".into())]);
+    let (well, said) = folder.says(&["learn", "etl/settings.json"]);
+    assert!(well && !said.contains('\u{1b}'), "{said:?}");
+    assert!(said.contains("cannot be the name of a number") && said.contains("has no name that can be used") && said.contains("\"disk\" has 1 things, named by name, with free\n"), "{said}");
+    // A label can have any name.
+    assert!(said.contains("\"room\" has 1 things, named by na\\u{1b}[2Jme"), "{said}");
+    assert_eq!(learned(&folder).as_array().unwrap().len(), 2);
 }
 
 /// A file that does not work would keep the looks and the page from starting.
@@ -504,7 +605,7 @@ fn the_screen_and_the_facts_blame_the_right_one() {
     until("while we cannot write nobody knows if it still waits", || now()["scripts"][0]["waits"] == 0);
     mode(0o700);
     until("it waits", || now()["scripts"][0]["state"] == "hangs");
-    drop(pass);
+    pass.crash();
     until("the door is closed", || now()["scripts"][0]["state"] == "closed" && now()["door"]["open"] == false);
     let _pass = begin("pass");
     until("the door says that it was cut off", || now()["scripts"][0]["rounds"][0]["ours"] == true);

@@ -129,18 +129,27 @@ before](#what-you-should-know-before) first: while this does not run, that scrip
    footprint-etl learn etl/settings.json
    ```
 
-   **Read what it says.** Whoever is expected and does not come is a trouble, and you hear of it. So only those numbers are expected that each
-   system had each time, and `learn` says which ones it leaves out. What it cannot know from a few rounds is whether a thing can end by
-   itself, like an event, a session or a snapshot. For such things write this in `etl/sources.json`, in place of `"things": {"learned": {}}`,
-   and before you start `up`:
+   **Read what it says.** Whoever is expected and does not come is a trouble, and you hear of it. So `learn` counts how the lines came so
+   far, and tells you what it makes of that: who is expected, and after how long a number is too old. A number that one of your systems has
+   never had, like the temperature of a disk without a sensor, is not missed there. (All this is newer than 0.1.1. And that version
+   cannot go on with facts that a newer one has written: if you may want to go back, keep a copy of `etl/facts.db`, made
+   while `up` does not run.)
+
+   It cannot know everything from a few rounds. When a thing can end by itself, like an event, a session or a snapshot, write this in
+   `etl/sources.json`, in place of `"things": {"learned": {}}`, and before you start `up`:
 
    ```json
    "things": {"come_and_go": {}}
    ```
 
-   When `up` has already run with the old words, the source also needs a new `"name"`. Otherwise it is refused, and until that is repaired
-   there are no facts and no page. The lines still go to your database. You can use `learn` again at any time: what stands in the file stays
-   as it is, but it says when the lines show something else by now, for example that some things have stopped coming.
+   When lines come less often than their script, write beside `"things"` after how many seconds their numbers are too old, for example
+   `"oldest_s": 4000` for lines that come once an hour. When that is longer than an hour, the copies of the lines have to stay as long:
+   `"keep_s": 4000` in `"pass"` in `etl/settings.json`.
+
+   When `up` has already run with `learned`, the source also needs a new `"name"` before it can have `come_and_go`. Otherwise it is refused,
+   and until that is repaired the page stands still and there are no new facts. The lines still go to your database. You can use
+   `learn` again at any time: what stands in the file stays as it is, but it says when the lines show something else by now, for example
+   that some things have stopped coming.
 
    With **InfluxDB 3**, write the unit of the times into the address when your script lets you (`precision=second` or the like). Without it
    InfluxDB 3 guesses the unit from the length of the number. For the address `/api/v3/write_lp` we do the same. For the older ones
