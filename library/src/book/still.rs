@@ -48,6 +48,11 @@ impl Book {
 const NUMBER: &str = "number IS NOT NULL";
 const OFF: &str = "why = 'nobody_asked'";
 const ANY: &str = "TRUE";
+/// A gap that nobody misses.
+fn calm() -> String {
+    let those = Kind::ALL.iter().filter(|kind| kind.is_calm()).map(|kind| format!("seen LIKE '%\"kind\":\"{}\"%'", kind.word()));
+    those.collect::<Vec<_>>().join(" OR ")
+}
 
 /// Questions about the rows of single series. `at` is always a place in the tree, and every other number is a moment.
 struct Past<'a> {
@@ -66,9 +71,24 @@ impl Past<'_> {
     fn last(&self, at: usize, like: &str, before: i64) -> Result<Option<i64>> {
         self.row(at, like, (i64::MIN, before), "DESC")
     }
-    /// The last word before the gap that goes on until `end`: a number, or that nobody asks for it.
-    fn before(&self, at: usize, end: i64) -> Result<i64> {
-        Ok(self.last(at, &format!("{NUMBER} OR {OFF}"), end)?.unwrap_or(i64::MIN))
+    /// The last word before the gap that goes on until `end`: a number, or that nobody asks for it. Or that nobody missed it, when now
+    /// somebody does, or the other way round: that was another trouble. `like`: which gaps are meant.
+    fn before(&self, at: usize, like: &str, end: i64) -> Result<i64> {
+        let turned = match self.is_calm(at, like, end)? {
+            Some(true) => format!("({like}) AND why IS NOT NULL AND NOT ({})", calm()),
+            Some(false) => format!("({like}) AND why IS NOT NULL AND ({})", calm()),
+            None => "FALSE".into(),
+        };
+        Ok(self.last(at, &format!("{NUMBER} OR {OFF} OR {turned}"), end)?.unwrap_or(i64::MIN))
+    }
+    /// The last gap like this before `end`: did somebody miss it? Nothing: there is none.
+    fn is_calm(&self, at: usize, like: &str, end: i64) -> Result<Option<bool>> {
+        let Some(last) = self.last(at, &format!("({like}) AND why IS NOT NULL"), end)? else { return Ok(None) };
+        Ok(Some(self.trouble(at, last)?.kind.is_calm()))
+    }
+    fn trouble(&self, at: usize, moment: i64) -> Result<Trouble> {
+        let seen = self.db.one("SELECT seen FROM said WHERE series = ? AND at = ?", &[self.tree.all[at].id.into(), moment.into()], |row| row.text(0))?;
+        tree::trouble(&seen.unwrap_or_default())
     }
     /// Everything above it, the nearest one first. Our program is not among them.
     fn above(&self, at: usize) -> Vec<usize> {
@@ -78,7 +98,7 @@ impl Past<'_> {
 
     /// It was missing right before `end`: since when? Nothing: it was not, or nobody can have noticed.
     fn since(&self, at: usize, end: i64) -> Result<Option<i64>> {
-        let Some(mut since) = self.first(at, ANY, self.before(at, end)?, end)? else { return Ok(None) };
+        let Some(mut since) = self.first(at, ANY, self.before(at, ANY, end)?, end)? else { return Ok(None) };
         let above = self.above(at);
         // While something further up was on no list, nobody asked for this one either.
         for up in &above {
@@ -92,9 +112,11 @@ impl Past<'_> {
             let Some(back) = self.first(up, NUMBER, since, end)? else { return Ok(None) };
             since = back;
         }
-        // Was something further up back at this very moment? Then this one has been missing just as long as that.
+        // Was something further up back at this very moment? Then this one has been missing just as long as that, if somebody missed both.
+        let is_calm = self.is_calm(at, ANY, end)?;
         for up in above {
             if self.first(up, NUMBER, since - 1, since + 1)?.is_some()
+                && self.is_calm(up, ANY, since)? == is_calm
                 && let Some(longer) = self.since(up, since)?
             {
                 return Ok(Some(longer));
@@ -113,12 +135,12 @@ impl Past<'_> {
     }
     /// For its numbers and for its rows: since when, and what was the last trouble?
     fn of_a_source(&self, at: usize) -> Result<Vec<(i64, Trouble)>> {
-        let (before, mut found) = (self.before(at, i64::MAX)?, vec![]);
+        let mut found = vec![];
         for its in ["<>", "="] {
             let like = format!("why {its} '{}'", why_of(Kind::Disk).word());
+            let before = self.before(at, &like, i64::MAX)?;
             if let (Some(since), Some(last)) = (self.first(at, &like, before, i64::MAX)?, self.last(at, &like, i64::MAX)?) {
-                let seen = self.db.one("SELECT seen FROM said WHERE series = ? AND at = ?", &[self.tree.all[at].id.into(), last.into()], |row| row.text(0))?;
-                found.push((since, tree::trouble(&seen.unwrap_or_default())?));
+                found.push((since, self.trouble(at, last)?));
             }
         }
         Ok(found)
@@ -179,6 +201,37 @@ mod tests {
         assert_eq!(still(&mut book), [missing("", Kind::SaidBusy, 1060), missing("a/v", Kind::NoNumber, 1020), missing("c/v", Kind::NoTime, 1050)]);
         // It is on the list again. Nobody has asked for it so far, so nobody can miss it.
         assert_eq!(still(&mut open(&folder, shape(&["a", "b", "c"]))).len(), 3);
+    }
+
+    /// What nobody missed and what somebody misses are two troubles, here as in the notebook.
+    #[test]
+    fn a_trouble_begins_when_somebody_misses_it() {
+        let folder = Scratch::new("still-calm");
+        let mut book = open(&folder, shape(&["a", "b"]));
+        let all = |a, b| look(&[("a", Err(a)), ("b", Err(b))]);
+        for (at, readings) in [(1000, all(Kind::NeverHad, Kind::NoValue)), (1010, all(Kind::NoNumber, Kind::NoNumber)), (1020, all(Kind::NoValue, Kind::NeverHad))] {
+            save(&mut book, at, vec![], readings).unwrap();
+        }
+        assert_eq!(still(&mut book), [missing("a/v", Kind::NoValue, 1010), missing("b/v", Kind::NeverHad, 1020)]);
+        // The whole source was silent, and then only what is missed has been missing just as long.
+        save(&mut book, 1030, vec![], silent(Kind::Limit)).unwrap();
+        save(&mut book, 1040, vec![], all(Kind::NeverHad, Kind::NoNumber)).unwrap();
+        assert_eq!(still(&mut book), [missing("a/v", Kind::NeverHad, 1040), missing("b/v", Kind::NoNumber, 1030)]);
+        // Nothing came so far, and nobody missed that.
+        let folder = Scratch::new("still-nothing-yet");
+        let mut book = open(&folder, shape(&["a"]));
+        save(&mut book, 1000, vec![], silent(Kind::NothingYet)).unwrap();
+        save(&mut book, 1010, vec![], look(&[("a", Err(Kind::NoNumber))])).unwrap();
+        assert_eq!(still(&mut book), [missing("a/v", Kind::NoNumber, 1010)]);
+        for (at, kind) in [(1020, Kind::NothingYet), (1030, Kind::Limit), (1040, Kind::Disk), (1050, Kind::SaidBusy), (1060, Kind::Disk)] {
+            save(&mut book, at, vec![], silent(kind)).unwrap();
+        }
+        assert_eq!(still(&mut book)[..2], [missing("", Kind::SaidBusy, 1030), missing("", Kind::Disk, 1040)]);
+        // Whether somebody missed the source says nothing about the full disk. That one goes on.
+        for (at, kind) in [(1070, Kind::NothingYet), (1080, Kind::Disk)] {
+            save(&mut book, at, vec![], silent(kind)).unwrap();
+        }
+        assert_eq!(still(&mut book)[..2], [missing("", Kind::NothingYet, 1070), missing("", Kind::Disk, 1040)]);
     }
 
     /// While something is on no list, nobody misses it. So a trouble from before that time does not go on after it.

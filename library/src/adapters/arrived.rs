@@ -92,7 +92,8 @@ impl Source for Arrived {
         let counts_from = counts_from(&rounds, now, from.rhythm);
         let sent = known.things.iter().filter(|(_, all)| all.iter().any(|one| one.came >= counts_from)).map(|(name, _)| name.clone()).collect();
         let missed = noted.missed(from, counts_from).or(waits).map(Failure::kind);
-        Ok(Answer { lines: lines.chain((0..unusable).map(|_| self.format.unusable())).collect(), missed, sent })
+        let is_partly_packed = copies.iter().any(|copy| copy.is_packed && copy.came >= counts_from);
+        Ok(Answer { lines: lines.chain((0..unusable).map(|_| self.format.unusable())).collect(), missed, is_partly_packed, sent })
     }
 }
 /// What came before this does not count any more. As long as the newest round goes on, the one before it still does.
@@ -395,6 +396,17 @@ mod tests {
         assert_eq!(stage.has_no_answer(), Failure::Packed);
         stage.sends_in("unknown", T + 600_000, "load,node=a cpu=4");
         assert_eq!(stage.says(), [format!("a - 4 {}", T + 600_000)]);
+        // One part of a round is packed. As long as that round counts, nobody can say what was not in it.
+        let is_partly = || stage.source.ask(Duration::ZERO).map(|answer| answer.is_partly_packed);
+        stage.at(T + 660_001);
+        assert_eq!(is_partly(), Ok(false));
+        stage.at(T + 900_000);
+        stage.journal.copy("disks", &format!("{}-0", T + 900_000), None).unwrap();
+        stage.sends_in("unknown", T + 900_001, "load,node=a cpu=5");
+        assert_eq!(is_partly(), Ok(true));
+        stage.sends_in("unknown", T + 1_200_000, "load,node=a cpu=6");
+        stage.at(T + 1_260_001);
+        assert_eq!(is_partly(), Ok(false));
     }
 
     /// Some send each line by itself. More of them than we keep, and the rest is no fault of the script.

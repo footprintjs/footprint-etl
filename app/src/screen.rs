@@ -14,9 +14,11 @@ pub fn trouble(line: impl Display) {
 pub fn answer(text: impl Display) -> Result<(), String> {
     write(stdout(), text)
 }
-/// Text from outside. Signs that would steer the screen are shown, and it does not follow them.
+/// Text from outside. Signs that would steer the screen, turn the direction of writing, or that nobody can see are shown, and it does not
+/// follow them.
 pub fn visible(text: &str) -> String {
-    text.chars().map(|sign| if sign.is_control() { sign.escape_default().to_string() } else { sign.to_string() }).collect()
+    let is_unseen = |sign| matches!(sign, '\u{ad}' | '\u{61c}' | '\u{180e}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}' | '\u{fff9}'..='\u{fffb}');
+    text.chars().map(|sign| if sign.is_control() || is_unseen(sign) { sign.escape_default().to_string() } else { sign.to_string() }).collect()
 }
 fn write(mut to: impl Write, text: impl Display) -> Result<(), String> {
     match writeln!(to, "{text}").and_then(|()| to.flush()) {

@@ -145,22 +145,27 @@ fn the_book_knows_who_has_ever_had_which_number() {
     };
     let thing = |name: &str, numbers: [Option<i64>; 3]| Thing { name: name.into(), state: State::Number(1), values: numbers.map(|n| n.map_or(State::Gap(Kind::NoValue.into()), State::Number)).into() };
     let came = |things: Vec<Thing>| vec![Reading { state: State::Number(things.len() as i64), things, crowd: None, not_used: 0 }];
-    let expected = |names: &[&str], never: &[(usize, usize)], anybody: [bool; 3], before: &[(&str, usize)]| {
+    let expected = |names: &[&str], never: &[((usize, usize), bool)], anybody: [bool; 3], before: &[(&str, usize)]| {
         Expected::learned(names.iter().map(|name| (*name).into()).collect(), never.iter().copied().collect(), anybody.into(), before.iter().map(|(name, n)| ((*name).into(), *n)).collect())
     };
     let mut book = open(&folder, learns(&[]));
     assert_eq!(book.expected(0).unwrap(), expected(&[], &[], [false; 3], &[]));
     save(&mut book, 1000, vec![], came(vec![thing("a", [Some(1), Some(1), None]), thing("b", [Some(1), None, None])])).unwrap();
-    let first = expected(&["a", "b"], &[(0, 2), (1, 1), (1, 2)], [true, true, false], &[]);
+    let first = expected(&["a", "b"], &[((0, 2), false), ((1, 1), false), ((1, 2), false)], [true, true, false], &[]);
     assert_eq!(book.expected(0).unwrap(), first);
     // "a" loses one. It had it, so it is missing, and somebody else still has never had it.
     save(&mut book, 1010, vec![], came(vec![thing("a", [Some(1), None, None]), thing("b", [None, None, None])])).unwrap();
     assert_eq!(book.expected(0).unwrap(), first);
     assert_eq!(open(&folder, learns(&[])).expected(0).unwrap(), first);
+    // A look with nothing missing on our side has shown it, and that stays known.
+    let never = |name: &str| Thing { values: vec![State::Number(1), State::Gap(Kind::NeverHad.into()), State::Gap(Kind::NotKept.into())], ..thing(name, [None; 3]) };
+    save(&mut book, 1015, vec![], came(vec![thing("a", [Some(1), None, None]), never("b")])).unwrap();
+    let shown = expected(&["a", "b"], &[((0, 2), false), ((1, 1), true), ((1, 2), false)], [true, true, false], &[]);
+    assert_eq!((book.expected(0).unwrap(), open(&folder, learns(&[])).expected(0).unwrap()), (shown.clone(), shown));
     // Nobody asks for "a" any more. What it had is still known: for itself, in case it comes again, and for all the others.
     let mut book = open(&folder, learns(&["a"]));
     save(&mut book, 1020, vec![], came(vec![thing("b", [Some(1), None, Some(1)])])).unwrap();
-    let after = expected(&["b"], &[(0, 1)], [true; 3], &[("a", 0), ("a", 1)]);
+    let after = expected(&["b"], &[((0, 1), false)], [true; 3], &[("a", 0), ("a", 1)]);
     assert_eq!((book.expected(0).unwrap(), open(&folder, learns(&["a"])).expected(0).unwrap()), (after.clone(), after));
     // Whoever is on a list has to have all of them.
     let mut listed = learns(&[]);

@@ -2,7 +2,7 @@
 import json
 from datetime import datetime
 from functools import lru_cache
-from words import KINDS
+from words import CALM, KINDS
 
 
 @lru_cache(100_000)
@@ -64,7 +64,8 @@ def it_is_over(area, all_, still, m):
     }[area]
     def since_then(who, o):
         return f'{who} (none since {text(o.wall)})'
-    parts = [(again, names([o for o in all_ if o.trouble[0] != 'off_the_list'], since_then)),
+    parts = [(again, names([o for o in all_ if o.trouble[0] not in {'off_the_list', *CALM}], since_then)),
              (off, names([o for o in all_ if o.trouble[0] == 'off_the_list'], since_then)),
+             ('Nobody waits any more for', names([o for o in all_ if o.trouble[0] in CALM], lambda who, o: f'{who} ({KINDS[o.trouble[0]][2]}, none since {text(o.wall)})')),
              (not_yet, names(still, lambda who, o: who))]
     return message(area, 'over', all_, m, ' '.join(f'{says} {who}.' for says, who in parts if who))

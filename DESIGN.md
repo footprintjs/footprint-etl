@@ -661,6 +661,14 @@ soon as it has had the number once, it can miss it. A number that *nobody* has e
 settings is probably wrong. On a fixed list everybody has to have all numbers, because somebody has said so. So `learn` leaves no number
 out.
 
+"Never" is said only after a whole answer. When our door did not take a request, or did not keep or note it, the number can have been in
+it. So the reason is what we lack ourselves, and that is told. When a part of the round was packed, the reason is `packed`, and nobody is
+told, as with all that we do not unpack. What a whole answer has shown before stays "never".
+
+What nobody misses and what somebody misses are two troubles. When the one becomes the other, the one is over, and the other one begins at
+that moment: the quiet time before is no reason for a message, and somebody who was told of a trouble hears that nobody waits any more.
+The notebook, the book without its notebook, and the judge each have this rule.
+
 *`learn` counts how the lines came*, in all rounds of which there are copies, and by the time that stands in the lines:
 
 | What the rounds show | What is proposed |
@@ -671,13 +679,29 @@ out.
 | some have stopped coming | they are still learned, and `learn` names them: a system that is down looks the same |
 | some have stopped and others have begun, together more than half of them | they come and go: nobody is expected |
 | a number is there in less than half of the times of those who have had it | it gets a source of its own, where nobody is expected |
+| the lines come each time with the same old time | the `oldest_s` is a guess: twice as old as so far |
+| that time is older than 31 days | no `oldest_s`. `learn` says that such a number does not count |
+
+*Then it tries its own proposal on the same rounds*, and names everybody of whom somebody would have heard: whose numbers got older than
+that before new ones came, and who has had a number that was not there each time. There is no threshold for this, so what is usual for
+half of them is named as well. It also names numbers that have stopped coming, labels and fields that it left out, and things whose name
+cannot be used.
+
+*Who is who?* The name is made of the fewest labels that tell all apart. A label is left out of it only when the lines prove that it changes
+like the number of a version: the old one does not come back, and most of the old ones were there for at least two rounds. Somebody who is
+two things for us is said to be gone one day. But two who are one thing for us would never be missed, so in doubt they are two.
 
 About a source that is there `learn` only says what it sees, and it goes by what somebody has said there already: who is `gone`, and after
 how long a number is too old.
 
-A few rounds cannot show everything. An event that lasts for days looks like a system, and nobody can know from one round how often a line
-comes. Lines that come twice shortly after each other, once in an hour, look as if they came often. Each proposal says what it expects, so
-that somebody who knows better can change it.
+What `learn` cannot know:
+
+- An event that lasts for days looks like a system, and from one round nobody can know how often a line comes.
+- **What is broken when the looks begin looks as if it had never been there.** So nobody hears of it. `learn` names it when a copy still has
+  the number. The same is true for a source that gets a new name.
+- A number that comes for the first time and is gone again while the book is away was never there for the book.
+- When one system came for two rounds and never again, then another one comes, and the two differ only in a label that does not sound like a
+  name, they look like one system with a new version. `learn` says which label it left out, and how many things there would be with it.
 
 What does not fit: a database that is not reached with web requests. The door stands in the way of HTTP. Our own facts stay in SQLite. That
 is our own file, and nobody else has to have it.

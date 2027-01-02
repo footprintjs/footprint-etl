@@ -63,13 +63,19 @@ pub fn over(all: &[&Open], still: &[&Open], area: Area, wall: i64) -> Option<Mes
         Area::Database => ["Everything is saved again. Nothing could be saved", "", ""],
         Area::Program => ["Our own program works again. It did not", "", ""],
     };
+    let calm = "Nobody waits any more for";
     let (_, who, more) = some(all, |_| String::new());
     let text = if gone.is_empty() {
         format!("{again} since {since}.")
     } else {
-        let names = |all: &[&Open]| some(all, |a| format!("{} (none since {})", a.who, a.since)).0;
-        let (off, back): (Vec<&Open>, Vec<&Open>) = all.iter().partition(|o| o.trouble.kind == Kind::OffTheList);
-        let parts = [(again, names(&back)), (gone, names(&off)), (not_yet, some(still, |a| a.who.clone()).0)];
+        let names = |is_one: fn(Kind) -> bool, says: fn(&About) -> String| some(&all.iter().copied().filter(|o| is_one(o.trouble.kind)).collect::<Vec<_>>(), says).0;
+        let since = |a: &About| format!("{} (none since {})", a.who, a.since);
+        let parts = [
+            (again, names(|kind| kind != Kind::OffTheList && !kind.is_calm(), since)),
+            (gone, names(|kind| kind == Kind::OffTheList, since)),
+            (calm, names(Kind::is_calm, |a| format!("{} ({}, none since {})", a.who, a.kind.says(), a.since))),
+            (not_yet, some(still, |a| a.who.clone()).0),
+        ];
         parts.into_iter().filter(|(_, names)| !names.is_empty()).map(|(says, names)| format!("{says} {names}.")).collect::<Vec<_>>().join(" ")
     };
     Some(message(id(area, "over", all), wall, text, about_somebody(who), more))
@@ -153,6 +159,10 @@ mod tests {
         let message = over(&[&back, &gone], &[&still], Area::Numbers, 0).unwrap();
         let since = Wall(0);
         assert_eq!(message.text, format!("Numbers again from s (none since {since}). Nobody asks any more for t / a (none since {since}). Still without numbers: s / b."));
+        // It turned out that this one never had it, so it is no trouble any more.
+        let message = over(&[&back, &open("s\u{1f}c\u{1f}w", Kind::NeverHad)], &[], Area::Numbers, 0).unwrap();
+        let says = Kind::NeverHad.says();
+        assert_eq!(message.text, format!("Numbers again from s (none since {since}). Nobody waits any more for s / c / w ({says}, none since {since})."));
         // Nothing good to tell.
         let message = over(&[&gone], &[], Area::Numbers, 0).unwrap();
         assert_eq!(message.text, format!("Nobody asks any more for t / a (none since {since})."));

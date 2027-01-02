@@ -78,10 +78,6 @@ fn waiting(open: &[Open]) -> impl Iterator<Item = &Open> {
 fn is_waiting(open: &Open) -> bool {
     !open.told && !open.hidden && !open.trouble.kind.is_calm()
 }
-/// Somebody has heard of it, and it is not over. But nobody misses it any more when it turned out that this one never had it.
-fn is_still_missing(open: &Open) -> bool {
-    open.told && !open.trouble.kind.is_calm()
-}
 /// A case is not about somebody: others can have been without a number for just as long, and nobody has to hear of them.
 fn who_is_due(open: &[Open], due: &[Case], at: i64, looks: i64) -> Vec<bool> {
     open.iter().map(|open| is_waiting(open) && due.contains(&case(open, at, looks))).collect()
@@ -170,7 +166,7 @@ pub(super) fn words(s: &mut Scope<'_>) -> Result<()> {
     for area in [Area::Program, Area::Database, Area::Rows, Area::Numbers] {
         let of = |open: &&Open| open.area == area && !open.hidden;
         let over: Vec<_> = now.over.iter().filter(of).filter(|o| o.told).collect();
-        let still: Vec<_> = notes.open.iter().filter(of).filter(|o| is_still_missing(o)).collect();
+        let still: Vec<_> = notes.open.iter().filter(of).filter(|o| o.told).collect();
         out.extend(tell::over(&over, &still, area, wall));
         let begins: Vec<_> = notes.open.iter().zip(&new).filter(|(_, new)| **new).map(|(open, _)| open).filter(of).collect();
         out.extend(tell::begins(&begins, area, wall));
@@ -259,8 +255,5 @@ mod tests {
         // Finding: together with somebody who had been missing just as long, they were in the message all the same.
         assert_eq!(who_is_due(&all, &[case(&all[3], 60, 3)], 60, 3), [false, false, false, true, false, false]);
         assert_eq!(who_is_due(&all, &[case(&all[3], 60, 2)], 60, 3), [false; 6]);
-        // Nobody had this number, and somebody heard of that. Then another one got it.
-        let told = |kind| is_still_missing(&Open { told: true, ..open(kind) });
-        assert_eq!([told(Kind::NoValue), told(Kind::NeverHad), is_still_missing(&open(Kind::NoValue))], [true, false, false]);
     }
 }

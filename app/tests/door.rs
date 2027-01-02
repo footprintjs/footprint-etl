@@ -464,6 +464,51 @@ fn nobody_hears_that_a_number_is_missing_that_was_never_there() {
     assert!(messages().contains("disk / one / heat") && !messages().contains("two"), "{}", messages());
 }
 
+/// Finding: two systems that came one after the other were one thing for `learn`. One of them died, and nobody heard of it.
+#[test]
+fn whoever_takes_turns_is_missed_like_everybody_else() {
+    let (base, _) = database();
+    let (folder, door, screen) = ready(base);
+    folder.settings(|settings| {
+        settings["tell"]["misses"] = json!(2);
+        settings["tell"]["seconds"] = json!(1);
+    });
+    let lines = |rack: &str| format!("shelf,rack={rack},shelf=s0 free=1\nshelf,rack={rack},shelf=s1 free=2");
+    came_before(&folder, &(0..6).map(|n| (30 - n * 5, lines(["a", "b"][n as usize % 2]))).collect::<Vec<_>>());
+    let said = folder.says(&["learn", "etl/settings.json"]).1;
+    assert!(said.contains("\"shelf\" has 4 things, named by rack and shelf, with free\n"), "{said}");
+    let _up = folder.up();
+    until("the door is open", || TcpStream::connect(door).is_ok());
+    let messages = || std::fs::read_to_string(folder.0.join("etl/messages.jsonl")).unwrap_or_default();
+    until("both are there", || save(door, &lines("b")).is_some() && save(door, &lines("a")).is_some() && data(screen, "/source?0")["last"]["things"].as_array().is_some_and(|things| things.len() == 4));
+    assert_eq!(messages(), "");
+    until("somebody hears of it", || save(door, &lines("a")).is_some() && !messages().is_empty());
+    assert!(messages().contains("shelf / \\\"b / s0\\\"") && !messages().contains("a / s0"), "{}", messages());
+}
+
+/// Finding: our door took nothing of a request that was too large. Then the number in it "was never there", and nobody heard of it.
+#[test]
+fn what_our_door_did_not_take_was_not_never_there() {
+    let (base, _) = database();
+    let (folder, door, screen) = ready(base);
+    folder.settings(|settings| {
+        settings["pass"]["most_mb"] = json!(1);
+        settings["tell"]["misses"] = json!(2);
+        settings["tell"]["seconds"] = json!(1);
+    });
+    // Too long ago for the looks. Otherwise it would be a whole answer that has shown already who has no heat.
+    came_before(&folder, &[(20, "disk,name=one free=1,heat=30\ndisk,name=two free=2".into())]);
+    assert!(folder.says(&["learn", "etl/settings.json"]).0);
+    let _up = folder.up();
+    until("the door is open", || TcpStream::connect(door).is_ok());
+    let large = format!("{}disk,name=two heat=31", "#\n".repeat(700_000));
+    let round = || [&large, "disk,name=one free=1,heat=30\ndisk,name=two free=2"].iter().all(|lines| save(door, lines).is_some());
+    let messages = || std::fs::read_to_string(folder.0.join("etl/messages.jsonl")).unwrap_or_default();
+    assert!(save(door, &large).unwrap().contains(" 413 "));
+    until("somebody hears of it", || round() && !messages().is_empty());
+    assert!(messages().contains("disk / two / heat (more came at once than we keep of it"), "{} {}", messages(), data(screen, "/source?0")["last"]["things"]);
+}
+
 /// Finding: lines that come less often than the others were missed each time in between.
 #[test]
 fn lines_that_come_seldom_are_not_missed_in_between() {
@@ -539,15 +584,42 @@ fn whom_the_lines_are_about_stays_as_somebody_has_said_it() {
     assert!(folder.says(&["learn", "etl/settings.json"]).1.starts_with("There is nothing new."));
 }
 
+/// One line that cannot be learned is no reason to learn nothing. And what somebody has written is never lost.
+#[test]
+fn learning_goes_on_beside_what_it_cannot_use() {
+    let (base, _) = database();
+    let (folder, _, _) = ready(base);
+    let long = "l".repeat(195);
+    let lines = |n: i64| format!("all v=1\n{long},name=a free=1{}\ndisk,name=one free=1{}", if n == 1 { ",heat=1" } else { "" }, if n == 2 { "" } else { ",heat=1" });
+    came_before(&folder, &(0..4).map(|n| (20 - n * 5, lines(n))).collect::<Vec<_>>());
+    let sources = folder.0.join("etl/sources.json");
+    std::fs::write(&sources, "[{\"name\": ").unwrap();
+    let (well, said) = folder.says(&["learn", "etl/settings.json"]);
+    assert!(!well && said.contains("sources.json") && said.contains("not understood"), "{said}");
+    assert_eq!(std::fs::read_to_string(&sources).unwrap(), "[{\"name\": ");
+    std::fs::remove_file(&sources).unwrap();
+    let (well, said) = folder.says(&["learn", "etl/settings.json"]);
+    assert!(well && said.contains("\"all\" has no labels that say whom it is about, so it is left out"), "{said}");
+    let names: Vec<_> = learned(&folder).as_array().unwrap().iter().map(|one| one["name"].as_str().unwrap().to_owned()).collect();
+    assert_eq!(names, ["disk".to_owned(), long.clone(), format!("{} now and then", &long[..187])]);
+    // Somebody has made two sources of one line, and each of them is looked at.
+    let source = |name: &str, value: &str| json!({"name": name, "arrives": "disks", "line": "disk", "thing_from": ["name"], "things": {"learned": {}}, "values": [{"name": value, "what": "x"}]});
+    std::fs::write(&sources, json!([source("room", "free"), source("warm", "heat")]).to_string()).unwrap();
+    let said = folder.says(&["learn", "etl/settings.json"]).1;
+    assert!(said.contains("\"warm\": whoever has had a number is missed") && said.contains("heat of one 3 of 4 times") && !said.contains("\"room\""), "{said}");
+}
+
 /// The lines come from outside, and what stands in them must not steer the screen of whoever reads about them.
 #[test]
 fn strange_names_are_left_out_and_shown_without_their_signs() {
     let (base, _) = database();
     let (folder, _, _) = ready(base);
-    came_before(&folder, &[(5, "disk,name=a free=1,a\u{1b}[2Jb=1\nfl\u{1b}[2J,name=a v=1\ndisk,name=b\u{1b}[2J free=1\nroom,na\u{1b}[2Jme=a v=1".into())]);
+    came_before(&folder, &[(5, "disk,name=a free=1,a\u{1b}[2Jb=1\nfl\u{1b}[2J,name=a v=1\ndisk,name=b\u{1b}[2J free=1\ncage,name=c\u{1b}[2J v=1\nroom,na\u{1b}[2Jme=a v=1,\u{202e}w=\"x\",\u{9b}2J=\"x\"".into())]);
     let (well, said) = folder.says(&["learn", "etl/settings.json"]);
-    assert!(well && !said.contains('\u{1b}'), "{said:?}");
+    assert!(well && !said.contains(['\u{1b}', '\u{202e}', '\u{9b}']), "{said:?}");
     assert!(said.contains("cannot be the name of a number") && said.contains("has no name that can be used") && said.contains("\"disk\" has 1 things, named by name, with free\n"), "{said}");
+    assert!(said.contains("left out: \\u{9b}2J, \\u{202e}w") && said.contains("1 of its things has a name that cannot be used (b\\u{1b}[2J)"), "{said}");
+    assert!(said.contains("\"cage\" has no thing with a name that can be used, so it is left out"), "{said}");
     // A label can have any name.
     assert!(said.contains("\"room\" has 1 things, named by na\\u{1b}[2Jme"), "{said}");
     assert_eq!(learned(&folder).as_array().unwrap().len(), 2);

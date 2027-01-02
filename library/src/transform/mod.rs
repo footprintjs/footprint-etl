@@ -154,15 +154,14 @@ impl Step {
         }
     }
 
-    fn apply(&self, s: &mut Scope<'_>, columns: &[Column], answer: Answer, clock: Clock) -> Result<(Answer, bool), Broke> {
+    fn apply(&self, s: &mut Scope<'_>, columns: &[Column], mut answer: Answer, clock: Clock) -> Result<(Answer, bool), Broke> {
         // A line about nobody can only be counted, and what is wrong with an earlier transform stays wrong.
         let is_aside = |l: &Line| l.thing.is_empty() || matches!(l.why, Some(Kind::TransformLeftOut | Kind::TransformNewName));
-        let (missed, sent) = (answer.missed, answer.sent);
-        let (aside, before): (Vec<Line>, Vec<Line>) = answer.lines.into_iter().partition(is_aside);
+        let (aside, before): (Vec<Line>, Vec<Line>) = std::mem::take(&mut answer.lines).into_iter().partition(is_aside);
         if before.iter().all(|l| l.why.is_some()) {
             // Nobody has a number. Then there is nothing to change.
             let is_somebody = !before.is_empty() || aside.iter().any(|l| !l.thing.is_empty());
-            return Ok((Answer { lines: [before, aside].concat(), missed, sent }, self.new_names && is_somebody));
+            return Ok((Answer { lines: [before, aside].concat(), ..answer }, self.new_names && is_somebody));
         }
         let lines = match &self.how {
             How::Compute(compute) => compute.apply(before),
@@ -175,7 +174,7 @@ impl Step {
                 honest::compared(before, after, columns, self.new_names, clock)?
             }
         };
-        Ok((Answer { lines: honest::with_earlier(lines, aside), missed, sent }, self.new_names))
+        Ok((Answer { lines: honest::with_earlier(lines, aside), ..answer }, self.new_names))
     }
 }
 /// It is somebody else's code, so it may also crash. Nothing of what a crash says is kept.

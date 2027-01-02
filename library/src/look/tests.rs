@@ -49,6 +49,8 @@ pub(crate) struct FakeSource {
     slow: Mutex<i64>,
     /// So far from now is the time in its lines. Nothing: they carry none.
     off: Mutex<Option<i64>>,
+    /// A part of its answer is packed.
+    pub is_packed: std::sync::atomic::AtomicBool,
 }
 impl Source for FakeSource {
     fn ask(&self, limit: Duration) -> Result<Answer, Failure> {
@@ -57,7 +59,8 @@ impl Source for FakeSource {
         let answer = (self.says)(now / 1000);
         self.time.pass(*self.slow.lock().unwrap() + if answer == Err(Failure::Limit) { limit.as_millis() as i64 } else { 40 });
         let time = self.off.lock().unwrap().map_or(Stamp::None, |off| Stamp::At(now + off));
-        Ok(Answer::of(answer?.into_iter().map(|(thing, value)| Line { thing: thing.into(), series: None, time, why: None, values: vec![value] }).collect()))
+        let lines = answer?.into_iter().map(|(thing, value)| Line { thing: thing.into(), series: None, time, why: None, values: vec![value] }).collect();
+        Ok(Answer { is_partly_packed: self.is_packed.load(std::sync::atomic::Ordering::Relaxed), ..Answer::of(lines) })
     }
 }
 #[derive(Default)]
@@ -98,7 +101,7 @@ pub(crate) struct Little {
     pub folder: Scratch,
     pub settings: Settings,
     pub time: Arc<FakeTime>,
-    sources: Vec<Arc<FakeSource>>,
+    pub sources: Vec<Arc<FakeSource>>,
     tell: Arc<FakeTell>,
     pub rows: Arc<dyn Rows>,
     kept: Arc<FakeRows>,
@@ -121,7 +124,7 @@ pub(crate) fn little(says: Vec<Says>) -> Little {
         patience: Patience { misses: 3, seconds: 30 },
         clock: 60,
     };
-    let sources = says.into_iter().map(|says| Arc::new(FakeSource { time: time.clone(), says, asked: Mutex::default(), slow: Mutex::default(), off: Mutex::default() })).collect();
+    let sources = says.into_iter().map(|says| Arc::new(FakeSource { time: time.clone(), says, asked: Mutex::default(), slow: Mutex::default(), off: Mutex::default(), is_packed: false.into() })).collect();
     let folder = Scratch::new("look");
     Book::create(&folder.path("facts.db")).unwrap();
     let kept: Arc<FakeRows> = Arc::default();

@@ -57,6 +57,21 @@ fn an_answer_is_changed_step_by_step_before_it_is_saved() {
     assert_eq!(world.messages(), []);
 }
 
+/// What we lack of an answer is lacking after a transform as well. A part of this one was packed: nobody can say "never" of it.
+#[test]
+fn what_we_lack_is_known_after_a_transform() {
+    let half = |_| Ok(vec![("a", Field::Number(1)), ("b", Field::NotThere)]);
+    let mut world = little(vec![Box::new(half), Box::new(half)]);
+    for (source, its) in world.sources.iter().zip(&mut world.settings.shape.sources) {
+        its.things = Things::Learned { gone: vec![] };
+        source.is_packed.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+    world.transforms = vec![some(vec![times("10")]), Transforms::default()];
+    world.run(10);
+    let why = |source: &str| world.rows(&[("source", source), ("thing", "b"), ("value", "n")]);
+    assert_eq!((why("s0"), why("s1")), (vec![row(0, "packed")], vec![row(0, "packed")]));
+}
+
 /// So a screen can draw it, and nobody pays for what is not there.
 #[test]
 fn the_transforms_are_a_subflow_only_where_there_are_some() {

@@ -1,7 +1,7 @@
 //! What could the settings for these lines be? Somebody who knows the systems looks it over. That is easier than writing it.
 use super::{Database, Sent};
 use crate::ask::number;
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Proposal {
@@ -9,15 +9,32 @@ pub struct Proposal {
     pub line: String,
     /// The fewest labels that tell all of them apart. Empty: they have no label, so nobody can know whom they are about.
     pub thing_from: Vec<String>,
-    /// The fields with numbers.
+    /// Labels that would make more things, and that are left out because they change like the number of a version. Mostly empty.
+    pub changing: Option<Changing>,
+    /// The fields that are mostly numbers.
     pub fields: Vec<Number>,
     /// The other fields. We save only numbers.
-    pub texts: Vec<String>,
+    pub texts: Vec<Text>,
+}
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Changing {
+    pub labels: Vec<String>,
+    /// So many things there are without them, and so many there would be.
+    pub without: usize,
+    pub with: usize,
 }
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Number {
     pub name: String,
     pub decimals: u32,
+}
+/// A field of which at least half of the values are no numbers that we can save.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Text {
+    pub name: String,
+    /// So often it was a number, and so often it came.
+    pub numbers: usize,
+    pub of: usize,
 }
 /// More decimals are seldom meant.
 const MOST_DECIMALS: u32 = 3;
@@ -27,12 +44,15 @@ const LIKE_A_NAME: [&str; 8] = ["name", "node", "host", "id", "serial", "address
 type Labels = Vec<(String, String)>;
 #[derive(Default)]
 struct Seen {
-    /// Each combination of labels once, with its number.
-    series: BTreeMap<Labels, usize>,
-    /// In which round was which of them?
-    rounds: BTreeSet<(usize, usize)>,
-    /// Nothing: at least once it was no number.
-    fields: BTreeMap<String, Option<u32>>,
+    /// Each combination of labels once, and the rounds in which it came.
+    series: BTreeMap<Labels, BTreeSet<usize>>,
+    fields: BTreeMap<String, Field>,
+}
+#[derive(Default)]
+struct Field {
+    numbers: usize,
+    of: usize,
+    decimals: u32,
 }
 
 /// `rounds`: what one script has sent to this database.
@@ -45,20 +65,22 @@ pub fn propose(database: &dyn Database, rounds: &[Sent]) -> Vec<Proposal> {
             let seen = all.entry(row.name.into_owned()).or_default();
             let mut labels: Labels = row.labels.into_iter().map(|(label, value)| (label.into_owned(), value.into_owned())).collect();
             labels.sort();
-            let next = seen.series.len();
-            seen.rounds.insert((round, *seen.series.entry(labels).or_insert(next)));
+            seen.series.entry(labels).or_default().insert(round);
             for (field, value) in row.fields {
-                let now = value.number.filter(|text| number(text, 0).is_some()).map(|text| decimals(&text));
-                let before = seen.fields.entry(field.into_owned()).or_insert(now);
-                *before = before.zip(now).map(|(before, now)| before.max(now));
+                let field = seen.fields.entry(field.into_owned()).or_default();
+                field.of += 1;
+                if let Some(text) = value.number.filter(|text| number(text, 0).is_some()) {
+                    (field.numbers, field.decimals) = (field.numbers + 1, field.decimals.max(decimals(&text)));
+                }
             }
         });
     }
     all.into_iter().map(|(line, seen)| {
-        let thing_from = names(&seen.series, &seen.rounds);
-        let (numbers, texts): (Vec<_>, Vec<_>) = seen.fields.into_iter().partition(|(_, decimals)| decimals.is_some());
-        let fields = numbers.into_iter().map(|(name, decimals)| Number { name, decimals: decimals.unwrap_or(0) }).collect();
-        Proposal { line, thing_from, fields, texts: texts.into_iter().map(|(name, _)| name).collect() }
+        let (thing_from, changing) = names(&seen.series);
+        // One word in place of a number does not make a text of it. The looks say so when it happens.
+        let (numbers, texts): (Vec<_>, Vec<_>) = seen.fields.into_iter().partition(|(_, field)| field.numbers * 2 > field.of);
+        let fields = numbers.into_iter().map(|(name, field)| Number { name, decimals: field.decimals }).collect();
+        Proposal { line, thing_from, changing, fields, texts: texts.into_iter().map(|(name, field)| Text { name, numbers: field.numbers, of: field.of }).collect() }
     }).collect()
 }
 fn decimals(text: &str) -> u32 {
@@ -72,37 +94,62 @@ fn value<'a>(labels: &'a [(String, String)], name: &str) -> Option<&'a str> {
 
 /// Only labels that every line has. First one alone, then two and three together, and then all of them.
 ///
-/// They have to tell apart who comes in the same round. Whatever changes from one round to the next, like the number of a version, makes
-/// nobody somebody else.
-fn names(series: &BTreeMap<Labels, usize>, rounds: &BTreeSet<(usize, usize)>) -> Vec<String> {
-    let Some(first) = series.keys().next() else { return vec![] };
+/// Two lines with other labels are about two things. There is one way out of that, and the lines have to prove it: see [`changes`].
+/// Somebody who is two things for us is said to be gone one day. But two who are one thing for us would never be missed.
+fn names(series: &BTreeMap<Labels, BTreeSet<usize>>) -> (Vec<String>, Option<Changing>) {
+    let Some(first) = series.keys().next() else { return (vec![], None) };
     let mut labels: Vec<&str> = first.iter().map(|(label, _)| label.as_str()).filter(|label| series.keys().all(|s| value(s, label).is_some())).collect();
     let different = |label: &str| series.keys().map(|s| value(s, label)).collect::<BTreeSet<_>>().len();
-    let is_like_a_name = |label: &str| LIKE_A_NAME.iter().any(|word| label.to_lowercase().contains(word));
     // Those with the most different values say the most about who it is.
-    labels.sort_by_cached_key(|label| (!is_like_a_name(label), std::cmp::Reverse(different(label)), *label));
-    // So many come with these names, all rounds together.
-    let count = |names: &[&str]| {
-        let (mut known, mut of) = (HashMap::new(), vec![0; series.len()]);
-        for (labels, n) in series {
-            let next = known.len();
-            of[*n] = *known.entry(names.iter().map(|name| value(labels, name)).collect::<Vec<_>>()).or_insert(next);
-        }
-        let mut all: Vec<(usize, usize)> = rounds.iter().map(|(round, n)| (*round, of[*n])).collect();
-        all.sort_unstable();
-        all.dedup();
-        all.len()
-    };
-    let most = count(&labels);
+    labels.sort_by_cached_key(|label| (is_a_version(label), !is_like_a_name(label), std::cmp::Reverse(different(label)), *label));
+    let of = |names: &[&str], labels: &Labels| names.iter().map(|name| value(labels, name).unwrap_or_default().to_owned()).collect::<Vec<_>>();
+    // Everybody by all of their labels, each with the rounds in which they came.
+    let mut all: BTreeMap<Vec<String>, BTreeSet<usize>> = BTreeMap::new();
+    for (one, rounds) in series {
+        all.entry(of(&labels, one)).or_default().extend(rounds);
+    }
     for size in 1..=3.min(labels.len()) {
-        if let Some(found) = groups(&labels, size).into_iter().find(|names| count(names) == most) {
-            return found.into_iter().map(Into::into).collect();
+        for names in groups(&(0..labels.len()).collect::<Vec<_>>(), size) {
+            let mut things: BTreeMap<Vec<&str>, Vec<(&Vec<String>, &BTreeSet<usize>)>> = BTreeMap::new();
+            for (one, rounds) in &all {
+                things.entry(names.iter().map(|n| one[*n].as_str()).collect()).or_default().push((one, rounds));
+            }
+            let is_same = |n: &usize| things.values().all(|those| those.iter().all(|(one, _)| one[*n] == those[0].0[*n]));
+            let others: Vec<&str> = (0..labels.len()).filter(|n| !is_same(n)).map(|n| labels[n]).collect();
+            if others.is_empty() || !others.iter().any(|label| is_like_a_name(label)) && changes(things.values().map(|those| those.iter().map(|(_, rounds)| *rounds).collect())) {
+                let changing = (!others.is_empty()).then(|| Changing { labels: others.into_iter().map(Into::into).collect(), without: things.len(), with: all.len() });
+                return (names.into_iter().map(|n| labels[n].into()).collect(), changing);
+            }
         }
     }
-    labels.into_iter().map(Into::into).collect()
+    (labels.into_iter().map(Into::into).collect(), None)
+}
+/// The number of a version is no name, although two things can have two of them: it changes from one round to the next, and an old one does
+/// not come back. Whoever takes turns with others does come back. And most of the old ones have to have been there for at least two rounds.
+/// Otherwise they can be systems of which each has come once so far.
+///
+/// `things`: for each thing the rounds of each of its different labels.
+fn changes<'a>(things: impl Iterator<Item = Vec<&'a BTreeSet<usize>>>) -> bool {
+    let (mut old, mut stayed) = (0, 0);
+    for mut all in things {
+        all.sort_by_key(|rounds| rounds.first());
+        if all.windows(2).any(|two| two[0].last() >= two[1].first()) {
+            return false;
+        }
+        let before = &all[..all.len() - 1];
+        (old, stayed) = (old + before.len(), stayed + before.iter().filter(|rounds| rounds.len() > 1).count());
+    }
+    stayed * 2 > old
+}
+fn is_like_a_name(label: &str) -> bool {
+    let label = label.to_lowercase();
+    LIKE_A_NAME.iter().any(|word| label.contains(word)) && !is_a_version(&label)
+}
+fn is_a_version(label: &str) -> bool {
+    label.to_lowercase().contains("version")
 }
 /// All groups of this size, in the order of the labels.
-fn groups<'a>(labels: &[&'a str], size: usize) -> Vec<Vec<&'a str>> {
+fn groups(labels: &[usize], size: usize) -> Vec<Vec<usize>> {
     if size == 0 {
         return vec![vec![]];
     }
@@ -121,7 +168,8 @@ mod tests {
     fn in_rounds(texts: &[&str]) -> Vec<(String, String, String, String)> {
         let rounds: Vec<Sent> = texts.iter().map(|text| Sent { came: 0, texts: vec![(text.as_bytes(), "ns")] }).collect();
         let fields = |p: &Proposal| p.fields.iter().map(|n| format!("{}:{}", n.name, n.decimals)).collect::<Vec<_>>().join(",");
-        propose(&crate::adapters::Influx, &rounds).iter().map(|p| (p.line.clone(), p.thing_from.join(","), fields(p), p.texts.join(","))).collect()
+        let texts = |p: &Proposal| p.texts.iter().map(|text| text.name.as_str()).collect::<Vec<_>>().join(",");
+        propose(&crate::adapters::Influx, &rounds).iter().map(|p| (p.line.clone(), p.thing_from.join(","), fields(p), texts(p))).collect()
     }
     fn one(line: &str, names: &str, fields: &str, texts: &str) -> (String, String, String, String) {
         (line.into(), names.into(), fields.into(), texts.into())
@@ -139,24 +187,66 @@ mod tests {
         assert_eq!(of("d,host=a,zone=1 v=1\nd,host=b v=1"), [one("d", "host", "v:0", "")]);
     }
 
+    /// Finding: one word among 26 numbers, and the number was left out for everybody.
     #[test]
-    fn a_field_that_was_once_no_number_is_a_text() {
+    fn a_field_is_what_most_of_its_values_are() {
         assert_eq!(of("d,n=a v=1,w=1\nd,n=a v=\"none\",w=1.5000"), [one("d", "n", "w:1", "v")]);
-        assert_eq!(of("d,n=a v=\"none\",w=1\nd,n=a v=1,w=1"), [one("d", "n", "w:0", "v")]);
+        assert_eq!(of("d,n=a v=\"none\",w=1\nd,n=a v=1,w=1\nd,n=a v=2.5"), [one("d", "n", "v:1,w:0", "")]);
         assert_eq!(of("d,n=a v=1.23456789,w=1e-9"), [one("d", "n", "v:3,w:0", "")]);
         assert_eq!(of("all v=1\nb,n=a v=2"), [one("all", "", "v:0", ""), one("b", "n", "v:0", "")]);
         assert_eq!(of(""), []);
+        // It is a number, but none that we can save.
+        let rounds = [Sent { came: 0, texts: vec![(b"d,n=a v=1e300,w=1,x=1\nd,n=a v=1e300,w=1,x=\"no\"", "ns")] }];
+        let text = |name: &str, numbers| Text { name: name.into(), numbers, of: 2 };
+        assert_eq!(propose(&crate::adapters::Influx, &rounds)[0].texts, [text("v", 0), text("x", 1)]);
     }
 
+    /// The names, and what was left out of them, with both counts. `rounds`: the lines of each round, with `;` between them.
+    fn named(rounds: &[&str]) -> String {
+        let texts: Vec<String> = rounds.iter().map(|text| text.split(';').map(|labels| format!("d,{labels} v=1")).collect::<Vec<_>>().join("\n")).collect();
+        let rounds: Vec<Sent> = texts.iter().map(|text| Sent { came: 0, texts: vec![(text.as_bytes(), "ns")] }).collect();
+        let found = propose(&crate::adapters::Influx, &rounds).remove(0);
+        let changing = found.changing.map(|c| format!(" without {} {}/{}", c.labels.join(","), c.without, c.with));
+        format!("{}{}", found.thing_from.join(","), changing.unwrap_or_default())
+    }
     /// Finding: after an update each system had a new version, and so it was somebody else.
     #[test]
-    fn what_changes_from_round_to_round_is_no_part_of_the_name() {
-        let names = |rounds: &[&str]| in_rounds(rounds).remove(0).1;
-        let (before, after) = ("d,host=a,version=1 v=1\nd,host=b,version=1 v=1", "d,host=a,version=2 v=1\nd,host=b,version=1 v=1");
-        assert_eq!(names(&[before, after]), "host");
+    fn what_changes_for_good_is_no_part_of_the_name() {
+        let (before, after) = ("host=a,version=1;host=b,version=1", "host=a,version=2;host=b,version=1");
+        assert_eq!(named(&[before, before, after]), "host without version 2/3");
+        // Two labels can change together, and one after the other.
+        assert_eq!(named(&["host=a,build=7,version=1", "host=a,build=7,version=1", "host=a,build=8,version=2", "host=a,build=8,version=2", "host=a,build=9,version=2"]), "host without build,version 1/3");
         // Twice in the same round: then it does tell two apart.
-        assert_eq!(names(&[&format!("{before}\n{after}")]), "host,version");
+        assert_eq!(named(&[before, before, &format!("{before};{after}")]), "host,version");
+        // The version before the update was there once, so nobody knows that it is one. With a few more systems it is known.
+        assert_eq!(named(&[before, after]), "host,version");
+        let some = |versions: [u8; 3]| ["a", "b", "c"].iter().zip(versions).map(|(host, version)| format!("host={host},version={version}")).collect::<Vec<_>>().join(";");
+        assert_eq!(named(&[&some([1, 1, 1]), &some([2, 1, 1]), &some([2, 2, 2])]), "host without version 3/6");
+        assert_eq!(named(&[&some([1, 1, 1]), &some([2, 2, 1]), &some([2, 2, 2])]), "host,version");
+        // Half of the old ones are not most of them.
+        assert_eq!(named(&[before, after, "host=a,version=2;host=b,version=2"]), "host,version");
         // Only one comes at a time. The label with the most different values says who it is.
-        assert_eq!(names(&["d,host=a,id=1 v=1", "d,host=a,id=2 v=1", "d,host=b,id=3 v=1"]), "id");
+        assert_eq!(named(&["host=a,id=1", "host=a,id=2", "host=b,id=3"]), "id");
+    }
+    /// Finding: three systems that came one after the other were one thing. Two of them could die, and nobody heard of it.
+    #[test]
+    fn whoever_takes_turns_is_not_the_same_one() {
+        let shelves = |rack: &str| format!("rack={rack},shelf=s0;rack={rack},shelf=s1");
+        assert_eq!(named(&["a", "b", "c", "a", "b", "c"].map(shelves).each_ref().map(String::as_str)), "rack,shelf");
+        // Each of them stays for two rounds. But they come back.
+        assert_eq!(named(&["a", "a", "b", "b", "a", "a"].map(shelves).each_ref().map(String::as_str)), "rack,shelf");
+        // So far each has come once. Nobody knows whether they come back.
+        assert_eq!(named(&["a", "b", "c"].map(shelves).each_ref().map(String::as_str)), "rack,shelf");
+        // One of them takes turns, and the other has a new version.
+        assert_eq!(named(&["p=0,x=1;p=1,x=1", "p=0,x=1;p=1,x=1", "p=0,x=2;p=1,x=2", "p=0,x=2;p=1,x=1"]), "x,p".split(',').rev().collect::<Vec<_>>().join(","));
+        // What sounds like a name is one, also when the old one never comes back: one host has died, and another has its disks.
+        assert_eq!(named(&["host=a,disk=0", "host=a,disk=0", "host=b,disk=0"]), "host");
+        assert_eq!(named(&["host=a,disk=0;host=a,disk=1", "host=a,disk=0;host=a,disk=1", "host=b,disk=0;host=b,disk=1"]), "host,disk");
+        assert_eq!(named(&["disk=0,os_version_id=1", "disk=0,os_version_id=1", "disk=0,os_version_id=2"]), "disk without os_version_id 1/2");
+    }
+    #[test]
+    fn a_label_that_only_some_lines_have_is_no_name() {
+        assert_eq!(named(&["disk=0,host=a;disk=1"]), "disk");
+        assert_eq!(named(&["disk=1;disk=0,host=a"]), "disk");
     }
 }

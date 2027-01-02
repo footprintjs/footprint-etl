@@ -1,12 +1,13 @@
 //! The source for lines that have none so far.
-use super::says::{COME_AND_GO, patience, seconds, some, stopped};
-use footprint_etl::database::{Habit, Number, Patience, Proposal};
+use super::says::{COME_AND_GO, changing, got_older, not_each_time, patience, seconds, some, stopped, strange, texts};
+use footprint_etl::database::{Because, Habit, Lacks, Number, Patience, Proposal};
 use serde_json::{Value, json};
 
 /// More things than this are kept as such that come and go: each hour has one sum for all, and only the last day has each of them.
 const MOST_LEARNED: usize = 2000;
 /// Of those that come and go, the first 100 by each of so many numbers get a row of their own at each look.
 const RANKED: usize = 3;
+const BEFORE: &str = "That was before the looks begin, so nobody is told of it: look after it yourself.";
 
 pub struct Line<'a> {
     pub script: &'a str,
@@ -34,15 +35,28 @@ pub fn sources(line: &Line, name: String, other: impl FnOnce() -> String, again:
     };
     let first = |numbers: &[&Number]| format!("{name:?} has {} things, named by {}, with {}", habit.things(), line.found.thing_from.join(" and "), list(numbers));
     let more_time = |name: &str, needs: Option<Patience>| needs.map(|needs| patience(name, needs, line.keep));
+    let (no_numbers, no_names) = (line.found.texts.iter().collect::<Vec<_>>(), habit.strange());
+    let left_out = [
+        line.found.changing.as_ref().map(|one| changing(&name, one)),
+        (!no_numbers.is_empty()).then(|| texts(&name, &no_numbers)),
+        (!no_names.is_empty()).then(|| strange(&name, &no_names)),
+    ];
+    let left_out = left_out.into_iter().flatten();
     if let Some(why) = why_nobody {
         let things = if habit.things() > MOST_LEARNED { json!({"most": 100, "by": all.iter().take(RANKED).map(|number| [&number.name]).collect::<Vec<_>>()}) } else { json!({}) };
         let why = format!("{name:?}: {why}. So nobody is expected, and nobody is missed. If all of them always have to be there, write \"things\": {{\"learned\": {{}}}}");
-        let said = [first(&all), why].into_iter().chain(more_time(&name, needs)).collect();
+        let said = [first(&all), why].into_iter().chain(more_time(&name, needs)).chain(left_out).collect();
         return vec![(source(line, &name, json!({"come_and_go": things}), &all, needs), said)];
     }
     let left = habit.left(oldest);
-    let ended = (!left.is_empty()).then(|| format!("{}. If such things end by themselves, write {COME_AND_GO}", stopped(&name, &left, habit.things())));
-    let said = [first(&steady)].into_iter().chain(more_time(&name, needs)).chain(ended).collect();
+    let ended = (!left.is_empty()).then(|| format!("{}. {BEFORE} If such things end by themselves, write {COME_AND_GO}", stopped(&name, &left, habit.things())));
+    let older = habit.got_older(oldest).map(|(who, enough)| got_older(&name, &who, habit.things(), oldest, enough));
+    // What has stopped is not there when the looks begin, so for them it has never been there.
+    let (lost, lacks): (Vec<Lacks>, Vec<Lacks>) = habit.lacks(oldest).into_iter().filter(|one| steady.iter().any(|number| number.name == one.number)).partition(|one| one.has_stopped);
+    let lost: Vec<String> = lost.into_iter().map(|one| format!("{} of {}", one.number, one.who)).collect();
+    let lost = (!lost.is_empty()).then(|| format!("{name:?}: some numbers have stopped coming ({}). {BEFORE}", some(&lost)));
+    let lacks = (!lacks.is_empty()).then(|| not_each_time(&name, &lacks));
+    let said = [first(&steady)].into_iter().chain(more_time(&name, needs)).chain(left_out).chain(older).chain(lacks).chain(ended).chain(lost).collect();
     let mut made = vec![(source(line, &name, json!({"learned": {}}), &steady, needs), said)];
     if !rare.is_empty() {
         let (other, needs) = (other(), again(&rare.iter().map(|number| number.name.clone()).collect::<Vec<_>>()).needs());
@@ -58,7 +72,7 @@ fn source(line: &Line, name: &str, things: Value, numbers: &[&Number], needs: Op
         "name": name, "arrives": line.script, "line": line.found.line, "thing_from": line.found.thing_from, "things": things,
         "values": numbers.iter().map(what).collect::<Vec<_>>(),
     });
-    if let Some(needs) = needs {
+    if let Some(needs) = needs.filter(|needs| needs.because != Because::LongAgo) {
         made["oldest_s"] = seconds(needs.oldest).into();
     }
     made
@@ -101,12 +115,54 @@ pub mod tests {
     #[test]
     fn everything_that_comes_each_time_is_learned() {
         assert_eq!(made(|_| "d,n=a v=1,w=1.25\nd,n=b v=1".into()), [("d {\"learned\":{}} v,w null".to_owned(), String::new())]);
-        // One number less in a single round, and a system that is new: no reason to say anything.
-        assert_eq!(made(|n| things(0..2 + usize::from(n > 6), if n == 3 { "v=1" } else { "v=1,w=1" })), [("d {\"learned\":{}} v,w null".to_owned(), String::new())]);
+        // One number less in a single round takes it from nobody. And a system that is new is no reason to say anything.
+        let [(source, said)] = &made(|n| things(0..2 + usize::from(n > 6), if n == 3 { "v=1" } else { "v=1,w=1" }))[..] else { panic!() };
+        assert_eq!(source, "d {\"learned\":{}} v,w null");
+        assert!(said.contains("That was so for w of k0000 12 of 13 times, w of k0001 12 of 13 times.") && said.lines().count() == 1, "{said}");
         // Is it broken, or has it ended? The lines do not say that.
         let [(source, said)] = &made(|n| things(0..if n < 3 { 5 } else { 1 }, "v=1"))[..] else { panic!() };
         assert_eq!(source, "d {\"learned\":{}} v null");
-        assert!(said.contains("4 of its 5 things have stopped coming (k0001, k0002, k0003 and 1 more)") && said.contains("come_and_go"), "{said}");
+        assert!(said.contains("4 of its 5 things have stopped coming (k0001, k0002, k0003 and 1 more)") && said.contains("come_and_go") && said.contains("before the looks begin"), "{said}");
+    }
+    /// Findings: `learn` had counted all of this, and nobody heard of it.
+    #[test]
+    fn whoever_would_have_been_missed_is_named() {
+        let only = |lines: &dyn Fn(i64) -> String| {
+            let [(source, said)] = &made(lines)[..] else { panic!() };
+            assert_eq!(said.lines().count(), 1, "{said}");
+            format!("{source}: {said}")
+        };
+        // Two of four are slow.
+        let slow = only(&|n| things(if n % 12 == 0 { 0..4 } else { 0..2 }, "v=1"));
+        assert!(slow.contains("v null: ") && slow.contains("2 of its 4 things got older than 11 minutes, and then new ones came (k0002, k0003)") && slow.ends_with("\"oldest_s\": 3960"), "{slow}");
+        // One of two has a number only once an hour. The other one has it each time.
+        let heat = |is_there: fn(i64) -> bool| only(&move |n| format!("d,n=a v=1,w=1\nd,n=b v=1{}", if is_there(n) { ",w=1" } else { "" }));
+        let seldom = heat(|n| n % 12 == 0);
+        assert!(seldom.contains("v,w null: ") && seldom.contains("That was so for w of b 2 of 13 times."), "{seldom}");
+        // It broke before the looks began.
+        let broken = heat(|n| n < 7);
+        assert!(broken.contains("some numbers have stopped coming (w of b)") && broken.contains("before the looks begin"), "{broken}");
+    }
+    #[test]
+    fn what_is_left_out_is_named() {
+        let [(source, said)] = &made(|n| format!("d,n=a,version={} v=1,state=\"ok\"\nd,n={} v=1", 1 + n / 7, "x".repeat(201)))[..] else { panic!() };
+        assert_eq!(source, "d {\"learned\":{}} v null");
+        let said: Vec<&str> = said.lines().collect();
+        assert!(said.len() == 2 && said[0].ends_with("left out: state") && said[1].contains("1 of its things has a name that cannot be used"), "{said:?}");
+        let all = made(|n| format!("d,n=a,version={} v=1", 1 + n / 7)).remove(0).1;
+        assert!(all.contains("version changes like the number of a version") && all.contains("That makes 1 things, and with it there would be 2"), "{all}");
+        // Where nobody is expected it is named, too.
+        let jobs = made(|n| format!("{}\nd,n=j v=1,state=\"ok\"", things(n as usize..n as usize + 3, "v=1"))).remove(0).1;
+        assert!(jobs.contains("left out: state"), "{jobs}");
+    }
+    #[test]
+    fn a_time_that_stands_still_is_a_guess() {
+        let old = |age: i64| made(move |_| format!("d,n=a v=1 {}", 1_800_000_000_000 - age * 60_000));
+        let [(source, said)] = &old(180)[..] else { panic!() };
+        assert!(source.ends_with("v 29160") && said.contains("this is a guess") && !said.contains("keep_s"), "{source} {said}");
+        // From ten years ago. Nobody waits so long because nobody has said anything.
+        let [(source, said)] = &old(5_256_000)[..] else { panic!() };
+        assert!(source.ends_with("v null") && said.contains("3650 days old"), "{source} {said}");
     }
     #[test]
     fn where_most_come_and_go_nobody_is_expected() {

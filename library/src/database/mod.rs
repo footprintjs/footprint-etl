@@ -8,8 +8,8 @@ mod habits;
 mod outside;
 mod propose;
 pub use format::{Format, Says};
-pub use habits::{Habit, Patience, Seldom, Wanted, habits};
-pub use propose::{Number, Proposal, propose};
+pub use habits::{Because, Habit, Lacks, Patience, Seldom, Wanted, habits};
+pub use propose::{Changing, Number, Proposal, Text, propose};
 
 use crate::ask::{Failure, Stamp};
 use std::borrow::Cow;

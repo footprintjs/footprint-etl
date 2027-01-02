@@ -27,15 +27,26 @@ pub struct Habit {
     /// In so many rounds were these lines.
     rounds: usize,
     things: BTreeMap<String, Vec<Visit>>,
-    /// For each number who ever had it, and how often it was there and as new as the rest.
-    numbers: BTreeMap<String, BTreeMap<String, usize>>,
+    /// For each number who ever had it, and when.
+    numbers: BTreeMap<String, BTreeMap<String, Came>>,
+    /// Nobody looks at these, because their names cannot be used.
+    strange: BTreeSet<String>,
 }
 /// A thing came in a round.
 #[derive(Clone, Copy, Debug)]
 struct Visit {
     at: i64,
-    /// So old its newest time was when it came.
+    /// Its newest time, and so old that was when it came.
+    time: i64,
     age: i64,
+}
+/// Counted in the visits of its thing. It was there, and as new as the rest.
+#[derive(Clone, Copy, Debug)]
+struct Came {
+    /// Also when it was much older than the rest.
+    first: usize,
+    last: Option<usize>,
+    times: usize,
 }
 /// What one thing said in one round: the newest of its times, and that of each number.
 struct Now {
@@ -47,8 +58,31 @@ struct Now {
 pub struct Patience {
     /// After this a number of them is too old.
     pub oldest: i64,
-    /// They came only once in all this time, so this is no more than a guess.
-    pub is_guess: bool,
+    /// And so long their copies have to stay.
+    pub keep: i64,
+    pub because: Because,
+}
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Because {
+    /// The lines have shown it.
+    Seen,
+    /// They came only once in all this time, so this is a guess.
+    CameOnce,
+    /// They came again and again with the same old time. Nobody has seen how old that gets, so this is a guess, too.
+    StoodStill,
+    /// Their time is so long ago that it is hardly the time of a number. So this is only how old it is.
+    LongAgo,
+}
+/// A number of somebody who has had it, and it was not there each time when this one came.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Lacks {
+    pub who: String,
+    pub number: String,
+    /// So often it was there and as new as the rest, and so often it could have been, since it was there for the first time.
+    pub came: usize,
+    pub of: usize,
+    /// It has not come for longer than the looks wait.
+    pub has_stopped: bool,
 }
 /// A number that is not there most of the time, also for those who have had it. Or its time is much older than that of the others.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -57,6 +91,9 @@ pub struct Seldom {
     pub came: usize,
     pub of: usize,
 }
+
+/// Nobody waits for a number for longer than this without having said so.
+const LONG_AGO: i64 = 31 * 24 * 3_600_000;
 
 /// One answer for each of `wanted`. `every` and `late_after`: of the script.
 pub fn habits(database: &dyn Database, rounds: &[Sent], (every, late_after): (i64, i64), wanted: &[Wanted]) -> Vec<Habit> {
@@ -76,8 +113,13 @@ pub fn habits(database: &dyn Database, rounds: &[Sent], (every, late_after): (i6
                     if !one.fields.is_empty() && !numbers.clone().any(|field| one.fields.iter().any(|one| one == field)) {
                         continue;
                     }
-                    let Thing::Named(name) = thing(&row, one.thing_from) else { continue };
-                    if !is_usable(&name) {
+                    let (name, can_be_used) = match thing(&row, one.thing_from) {
+                        Thing::Named(name) => { let is = is_usable(&name); (name, is) }
+                        Thing::Unclear => (one.thing_from.iter().filter_map(|label| row.label(label)).collect::<Vec<_>>().join(", "), false),
+                        Thing::Nobody => continue,
+                    };
+                    if !can_be_used {
+                        all[place].strange.insert(name);
                         continue;
                     }
                     // What carries no time is from the moment it came.
@@ -94,7 +136,7 @@ pub fn habits(database: &dyn Database, rounds: &[Sent], (every, late_after): (i6
         let came: BTreeSet<usize> = now.keys().map(|(place, _)| *place).collect();
         came.into_iter().for_each(|place| all[place].rounds += 1);
         for ((place, name), now) in now {
-            all[place].take(name, Visit { at, age: round.came - now.newest }, now);
+            all[place].take(name, Visit { at, time: now.newest, age: round.came - now.newest }, now);
         }
     }
     all.iter_mut().for_each(|habit| habit.until = at);
@@ -107,36 +149,69 @@ impl Habit {
         self.late_after - self.every
     }
     fn take(&mut self, name: String, visit: Visit, now: Now) {
+        let spare = self.spare();
+        let visits = self.things.entry(name.clone()).or_default();
         for (field, time) in now.numbers {
-            let is_as_new = now.newest - time <= self.spare();
-            *self.numbers.entry(field).or_default().entry(name.clone()).or_default() += usize::from(is_as_new);
+            let came = self.numbers.entry(field).or_default().entry(name.clone()).or_insert(Came { first: visits.len(), last: None, times: 0 });
+            if now.newest - time <= spare {
+                (came.last, came.times) = (Some(visits.len()), came.times + 1);
+            }
         }
-        self.things.entry(name).or_default().push(visit);
+        visits.push(visit);
     }
 
     /// So many different things came.
     pub fn things(&self) -> usize {
         self.things.len()
     }
+    /// Nobody looks at these. Their names are too long, or they could be two names, or there are signs in them that nobody can see.
+    pub fn strange(&self) -> Vec<String> {
+        self.strange.iter().cloned().collect()
+    }
     /// Do healthy numbers get older than the script allows? That is so when it is usual for most things: a single long pause is an outage,
     /// and somebody wants to hear of those.
     pub fn needs(&self) -> Option<Patience> {
         if self.rounds == 1 && self.until > self.late_after {
             let age = self.things.values().flatten().map(|visit| visit.age).max().unwrap_or(0);
-            return Some(Patience { oldest: self.until + age + self.spare(), is_guess: true });
+            return Some(self.patience(self.until + age, self.until, Because::CameOnce));
         }
-        let mut long: Vec<i64> = self.things.values().filter_map(|visits| self.usually_gets(visits)).collect();
+        let mut long: Vec<(i64, i64, bool)> = self.things.values().filter_map(|visits| self.usually_gets(visits)).collect();
         long.sort();
-        (long.len() * 2 > self.things.len()).then(|| Patience { oldest: long[long.len() / 2] + self.spare(), is_guess: false })
+        let (age, pause, _) = *long.get(long.len() / 2).filter(|_| long.len() * 2 > self.things.len())?;
+        let stood_still = long.iter().filter(|(.., stood_still)| *stood_still).count() * 2 > long.len();
+        Some(self.patience(age, pause, if stood_still { Because::StoodStill } else { Because::Seen }))
     }
-    /// So old the numbers of one thing get before the next ones come, when at least half of the times that is too old.
-    fn usually_gets(&self, visits: &[Visit]) -> Option<i64> {
-        let mut all: Vec<i64> = visits.windows(2).map(|two| two[1].at - two[0].at + two[0].age).collect();
+    fn patience(&self, age: i64, pause: i64, because: Because) -> Patience {
+        let (oldest, because) = match because {
+            _ if age > LONG_AGO => (age, Because::LongAgo),
+            // It can get much older than that. Twice as old is no more than a beginning.
+            Because::StoodStill => (2 * age + self.spare(), because),
+            _ => (age + self.spare(), because),
+        };
+        Patience { oldest, keep: pause + self.spare(), because }
+    }
+    /// The same for somebody who has said already after how long they are too old. A little less is no reason to say it again.
+    pub fn needs_more_than(&self, oldest: i64) -> Option<Patience> {
+        self.needs().filter(|needs| needs.oldest > oldest + self.spare() / 2)
+    }
+    /// So old the numbers of one thing get before the next ones come, when at least half of the times that is too old. Then the longest
+    /// pause between two of its visits, and whether it came with the same time each time.
+    fn usually_gets(&self, visits: &[Visit]) -> Option<(i64, i64, bool)> {
+        let mut all: Vec<i64> = reached(visits).collect();
         if all.is_empty() {
             all.extend(visits.first().map(|visit| self.every + visit.age));
         }
         let long = all.iter().filter(|reached| **reached > self.late_after);
-        (long.clone().count() * 2 >= all.len()).then(|| long.max().copied()).flatten()
+        let oldest = (long.clone().count() * 2 >= all.len()).then(|| long.max().copied()).flatten()?;
+        let pause = visits.windows(2).map(|two| two[1].at - two[0].at).max().unwrap_or(self.every);
+        Some((oldest, pause, visits.iter().all(|visit| visit.time == visits[0].time)))
+    }
+    /// Those whose numbers got older than this before the next ones came. They would have been missed in between. And what would be enough for
+    /// all of them.
+    pub fn got_older(&self, oldest: i64) -> Option<(Vec<String>, i64)> {
+        let who = self.who(|visits| reached(visits).any(|reached| reached > oldest));
+        let most = self.things.values().flat_map(|visits| reached(visits)).max()?;
+        (!who.is_empty()).then(|| (who, most + self.spare()))
     }
     /// Those who have not come for longer than this. They would be missing now.
     pub fn left(&self, oldest: i64) -> Vec<String> {
@@ -163,15 +238,29 @@ impl Habit {
     pub fn seldom(&self) -> Vec<Seldom> {
         let all = self.numbers.iter().map(|(number, who)| {
             let of = who.keys().filter_map(|name| self.things.get(name)).map(Vec::len).sum();
-            Seldom { number: number.clone(), came: who.values().sum(), of }
+            Seldom { number: number.clone(), came: who.values().map(|came| came.times).sum(), of }
         });
         all.filter(|one| one.came * 2 < one.of).collect()
+    }
+    /// Whoever has had a number would have missed it each time when it was not there. Those who do not come any more have lost more than that.
+    pub fn lacks(&self, oldest: i64) -> Vec<Lacks> {
+        let of_one = |number: &String, who: &String, came: &Came| {
+            let visits = self.things.get(who).filter(|visits| visits.last().is_some_and(|last| self.until - last.at <= oldest))?;
+            let has_stopped = came.last.is_some_and(|last| self.until - visits[last].at > oldest);
+            let of = visits.len() - came.first;
+            (came.times < of).then(|| Lacks { who: who.clone(), number: number.clone(), came: came.times, of, has_stopped })
+        };
+        self.numbers.iter().flat_map(|(number, all)| all.iter().filter_map(move |(who, came)| of_one(number, who, came))).collect()
     }
     /// Those who never had this number.
     pub fn without(&self, number: &str) -> Vec<String> {
         let who = self.numbers.get(number);
         self.things.keys().filter(|name| !who.is_some_and(|who| who.contains_key(*name))).cloned().collect()
     }
+}
+/// So old its numbers had got when the next ones came.
+fn reached(visits: &[Visit]) -> impl Iterator<Item = i64> {
+    visits.windows(2).map(|two| two[1].at - two[0].at + two[0].age)
 }
 
 #[cfg(test)]
@@ -197,8 +286,9 @@ mod tests {
         let rounds: Vec<(i64, String)> = (0..=12).map(|n| (n * 5, lines(n))).collect();
         habit(&rounds.iter().map(|(minute, lines)| (*minute, lines.as_str())).collect::<Vec<_>>(), &[])
     }
+    /// After how many minutes, and is it a guess?
     fn needs(habit: &Habit) -> Option<(i64, bool)> {
-        habit.needs().map(|needs| (needs.oldest / MINUTE, needs.is_guess))
+        habit.needs().map(|needs| (needs.oldest / MINUTE, needs.because != Because::Seen))
     }
 
     /// Finding: a line that comes once an hour was expected every five minutes.
@@ -216,6 +306,19 @@ mod tests {
         // Most of them have to be like that.
         let mixed = |slow: i64| hour(move |n| (0..4).filter(|k| *k >= slow || n % 12 == 0).map(|k| format!("d,n=k{k} v=1")).collect::<Vec<_>>().join("\n"));
         assert_eq!([needs(&mixed(2)), needs(&mixed(3))], [None, Some((66, false))]);
+        // The others have to be named. 66 minutes would be enough for them.
+        let names = |all: &[&str]| all.iter().map(|name| (*name).to_owned()).collect::<Vec<_>>();
+        assert_eq!(mixed(2).got_older(11 * MINUTE), Some((names(&["k0", "k1"]), 66 * MINUTE)));
+        assert_eq!((mixed(2).got_older(60 * MINUTE), mixed(2).got_older(60 * MINUTE - 1).is_some()), (None, true));
+        // Not the quickest of the slow ones, and not the slowest.
+        let three = hour(|n| [(1, "d,n=a v=1"), (3, "d,n=b v=1"), (4, "d,n=c v=1"), (6, "d,n=e v=1")].iter().filter(|(every, _)| n % every == 0).map(|(_, line)| *line).collect::<Vec<_>>().join("\n"));
+        assert_eq!((needs(&three), three.got_older(26 * MINUTE).unwrap()), (Some((26, false)), (names(&["e"]), 36 * MINUTE)));
+        // Its pauses are not all the same. The longest of them is usual, too.
+        let uneven = hour(|n| if [0, 3, 8, 12].contains(&n) { "d,n=a v=1" } else { "e,n=a v=1" }.into());
+        assert_eq!(uneven.needs(), Some(Patience { oldest: 31 * MINUTE, keep: 31 * MINUTE, because: Because::Seen }));
+        // Three lines shortly after one another, once an hour: most of the time it looks quick.
+        let bundle = hour(|n| if [0, 1, 2, 12].contains(&n) { "d,n=a v=1" } else { "e,n=a v=1" }.into());
+        assert_eq!((needs(&bundle), bundle.got_older(11 * MINUTE)), (None, Some((names(&["a"]), 56 * MINUTE))));
     }
     #[test]
     fn what_came_only_once_is_a_guess() {
@@ -225,17 +328,53 @@ mod tests {
         assert_eq!(needs(&habit(&[(0, "d,n=a v=1")], &[])), None);
         assert_eq!(needs(&habit(&[(0, "d,n=a v=1"), (5, "e,n=a v=1"), (11, "e,n=a v=1")], &[])), None);
         assert_eq!(needs(&habit(&[(0, "d,n=a v=1"), (6, "e,n=a v=1"), (12, "e,n=a v=1")], &[])), Some((18, true)));
+        // It was old already when it came, so the next one will be, too.
+        assert_eq!(needs(&habit(&[(0, "d,n=a v=1 @20"), (6, "e,n=a v=1"), (12, "e,n=a v=1")], &[])), Some((38, true)));
     }
     /// Finding: the time in the line was never looked at, and the looks go by nothing else.
     #[test]
     fn a_time_that_is_old_already_when_it_comes_counts() {
         let aged = |age: i64| needs(&hour(move |_| format!("d,n=a v=1 @{age}")));
         assert_eq!([aged(0), aged(6), aged(7), aged(120)], [None, None, Some((18, false)), Some((131, false))]);
-        assert_eq!(needs(&habit(&[(0, "d,n=a v=1 @7")], &[])), Some((18, false)));
+        // It came once, so nobody knows whether the next one is newer.
+        assert_eq!(habit(&[(0, "d,n=a v=1 @7")], &[]).needs(), Some(Patience { oldest: 30 * MINUTE, keep: 11 * MINUTE, because: Because::StoodStill }));
         // A clock that is ahead makes nothing younger than new.
         assert_eq!(aged(-30), None);
         // The newest time of a thing is the one that the looks take.
         assert_eq!(needs(&hour(|_| "d,n=a v=1 @60\nd,n=a v=1 @0\nd,n=a v=1 @30".into())), None);
+    }
+    /// Finding: the result of each night was sent every five minutes. It was called too old after a quarter of an hour.
+    #[test]
+    fn a_time_that_stands_still_says_nothing_about_the_next_one() {
+        // `from`: so old it was at first. `changes`: after so many rounds there is a new one.
+        let result = |from: i64, changes: i64| hour(move |n| format!("d,n=a v=1 @{}", if n < changes { from + n * 5 } else { (n - changes) * 5 }));
+        let needs = |habit: &Habit| habit.needs().map(|needs| (needs.oldest / MINUTE, needs.keep / MINUTE, needs.because));
+        assert_eq!(needs(&result(180, 99)), Some((486, 11, Because::StoodStill)));
+        // After two hours there was a new one, and that was seen.
+        assert_eq!(needs(&result(90, 6)), Some((126, 11, Because::Seen)));
+        // It is from five weeks ago. Nobody waits that long by accident.
+        let week = 7 * 24 * 60;
+        assert_eq!(needs(&result(5 * week, 99)).map(|(.., because)| because), Some(Because::LongAgo));
+        assert_eq!(needs(&result(2 * week, 99)).map(|(.., because)| because), Some(Because::StoodStill));
+    }
+    /// Finding: `learn` had counted this, and said nothing.
+    #[test]
+    fn whoever_lacks_a_number_now_and_then_is_named() {
+        let lacks = |habit: &Habit| habit.lacks(11 * MINUTE).into_iter().map(|one| format!("{} of {} {}/{}{}", one.number, one.who, one.came, one.of, if one.has_stopped { " stopped" } else { "" })).collect::<Vec<_>>();
+        let heat = |is_there: fn(i64) -> bool| hour(move |n| format!("d,n=a v=1{}\nd,n=b v=1,w=1\nd,n=c v=1", if is_there(n) { ",w=1" } else { "" }));
+        assert_eq!(lacks(&heat(|_| true)), [""; 0]);
+        assert_eq!(lacks(&heat(|n| n % 12 == 0)), ["w of a 2/13"]);
+        assert_eq!(lacks(&heat(|n| n != 3)), ["w of a 12/13"]);
+        // It is new, and since then it is there each time.
+        assert_eq!(lacks(&heat(|n| n > 8)), [""; 0]);
+        // For ten minutes it can come again. After that nobody waits any more.
+        assert_eq!([lacks(&heat(|n| n < 11)), lacks(&heat(|n| n < 10))], [["w of a 11/13"], ["w of a 10/13 stopped"]]);
+        let last_ten_minutes_ago = heat(|n| n < 11);
+        assert_eq!([10 * MINUTE, 10 * MINUTE - 1].map(|oldest| last_ten_minutes_ago.lacks(oldest)[0].has_stopped), [false, true]);
+        // All of "a" has stopped coming, and that is more than its number.
+        assert_eq!(lacks(&hour(|n| if n < 7 { format!("d,n=a v=1{}", if n < 3 { ",w=1" } else { "" }) } else { "e,n=a v=1".into() })), [""; 0]);
+        // It is always much older than the rest.
+        assert_eq!(lacks(&hour(|_| "d,n=a v=1 @1\nd,n=a w=1 @8".into())), ["w of a 0/13"]);
     }
     #[test]
     fn while_the_script_is_away_nobody_else_is() {
@@ -280,8 +419,15 @@ mod tests {
     #[test]
     fn only_lines_that_the_looks_can_use_count() {
         let long = "x".repeat(201);
-        let odd = habit(&[(0, &format!("d,n=a v=1\nd,n={long} v=1\nd,m=b v=1\nd,n=c v=\ne,n=f v=1"))], &[]);
-        assert_eq!(odd.things.keys().collect::<Vec<_>>(), ["a"]);
+        let odd = habit(&[(0, &format!("d,n=a v=1\nd,n={long} v=1\nd,m=b v=1\nd,n=c v=1e300\nd,n=g v=\ne,n=f v=1"))], &[]);
+        assert_eq!(odd.things.keys().collect::<Vec<_>>(), ["a", "c"]);
+        assert_eq!(odd.strange(), [long]);
+        // With two labels this could be two names. And whoever has only one of them has no name either.
+        let rounds = [Sent { came: BEGIN, texts: vec![(b"d,n=a,m=b v=1\nd,n=x\\ /\\ y,m=b v=1\nd,n=z v=1", "ms")] }];
+        let two = habits(&crate::adapters::Influx, &rounds, (5 * MINUTE, 11 * MINUTE), &[Wanted { line: "d", thing_from: &["n".into(), "m".into()], fields: &[] }]).remove(0);
+        assert_eq!((two.things.keys().map(String::as_str).collect::<Vec<_>>(), two.strange()), (vec!["a / b"], vec!["x / y, b".to_owned(), "z".into()]));
+        // That one of "c" is none that we can save.
+        assert_eq!(odd.without("v"), ["c"]);
         // Only those with this number.
         let some = habit(&[(0, "d,n=a v=1,w=1\nd,n=b v=1\nd,n=c w=\"no\""), (5, "d,n=b v=1")], &["w"]);
         assert_eq!((some.things(), some.things.contains_key("a"), some.rounds), (1, true, 1));

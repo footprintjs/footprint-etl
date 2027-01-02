@@ -53,6 +53,9 @@ pub enum Shown {
 ///
 /// A trouble is over when it was tried again and went well, or when nobody asks for it any more. The second one counts at once,
 /// also while something further up is missing: whoever is on no list is not missing.
+///
+/// And it is over when nobody misses it any more, because it turned out that this one never had it. The other way round a trouble begins
+/// that was none before. So what somebody was told of the one, and how long it took, says nothing about the other.
 pub fn compare(open: &mut Vec<Open>, missing: Vec<Missing>, now: Moment, shown: impl Fn(&Open) -> Shown) -> Vec<Open> {
     if open.is_empty() && missing.is_empty() {
         return vec![];
@@ -60,23 +63,26 @@ pub fn compare(open: &mut Vec<Open>, missing: Vec<Missing>, now: Moment, shown: 
     let mut before = std::mem::take(open);
     let places: HashMap<(Area, String), usize> = before.iter().enumerate().map(|(n, o)| ((o.area, o.who.clone()), n)).collect();
     // For each open trouble: is it still there? Or is it hidden by one further up?
-    let mut stays = vec![false; before.len()];
+    let (mut stays, mut turned) = (vec![false; before.len()], vec![false; before.len()]);
     for m in missing {
         let mut key = (m.area, m.who.clone());
         if let Some(n) = places.get(&key) {
-            (before[*n].trouble, stays[*n]) = (m.trouble, true);
-            continue;
+            turned[*n] = before[*n].trouble.kind.is_calm() != m.trouble.kind.is_calm();
+            (before[*n].trouble, stays[*n]) = (m.trouble, !turned[*n]);
+            if stays[*n] {
+                continue;
+            }
         }
         // Did it hang under something that has its number again? Then it has been missing just as long.
         let above = loop {
             let Some((above, _)) = key.1.rsplit_once(BELOW) else { break None };
             key.1 = above.to_owned();
             if let Some(n) = places.get(&key) {
-                break Some(&before[*n]);
+                break Some(&before[*n]).filter(|above| above.trouble.kind.is_calm() == m.trouble.kind.is_calm());
             }
         };
         open.push(match above {
-            Some(above) => Open { who: m.who, trouble: m.trouble, hidden: false, told: above.told && !m.trouble.kind.is_calm(), ..above.clone() },
+            Some(above) => Open { who: m.who, trouble: m.trouble, hidden: false, ..above.clone() },
             None => Open { area: m.area, who: m.who, trouble: m.trouble, since: now.at, wall: now.wall, from: now.looks, told: false, hidden: false },
         });
     }
@@ -85,7 +91,13 @@ pub fn compare(open: &mut Vec<Open>, missing: Vec<Missing>, now: Moment, shown: 
     // Who heard about a source heard about everything in it. But not about what nobody misses.
     let was_told: Names = before.iter().filter(|o| o.told && !o.hidden).map(name).collect();
     let (mut kept, mut over) = (vec![], vec![]);
-    for (mut old, stays) in before.into_iter().zip(stays) {
+    for ((mut old, stays), turned) in before.into_iter().zip(stays).zip(turned) {
+        if turned {
+            if old.trouble.kind.is_calm() {
+                over.push(Open { hidden: false, ..old });
+            }
+            continue;
+        }
         let shown = if stays { Shown::Tried } else { shown(&old) };
         if shown == Shown::Nothing {
             old.from += 1;
@@ -191,6 +203,44 @@ mod tests {
         open[1].told = true;
         assert_eq!(now(&mut open, 2, &[("s/a/w", Kind::NeverHad), ("s/b/w", Kind::NeverHad), ("s/b/v", Kind::NoValue)]), 1);
         assert_eq!(open.iter().map(|o| (o.who.replace('\u{1f}', "/"), o.told)).collect::<Vec<_>>(), [("s/a/w".into(), false), ("s/b/w".into(), false), ("s/b/v".into(), true)]);
+    }
+
+    /// Finding: the quiet time counted as if somebody had waited for it, so a message came at once. And what had been told before was never
+    /// told again.
+    #[test]
+    fn a_trouble_that_nobody_missed_begins_when_somebody_misses_it() {
+        let now = |open: &mut Vec<Open>, n: i64, all: &[(&str, Kind)]| {
+            let missing = all.iter().map(|(who, kind)| Missing { area: Area::Numbers, who: who.replace('/', "\u{1f}"), trouble: (*kind).into() }).collect();
+            let over = compare(open, missing, Moment { at: n, wall: n, looks: n }, |_| Shown::Nothing);
+            over.iter().map(|o| (o.who.replace('\u{1f}', "/"), o.trouble.kind, o.since, o.told, o.hidden)).collect::<Vec<_>>()
+        };
+        let all = |open: &[Open]| open.iter().map(|o| (o.who.replace('\u{1f}', "/"), o.trouble.kind, o.since, o.from, o.told)).collect::<Vec<_>>();
+        let mut open = vec![];
+        now(&mut open, 0, &[("s/a/w", Kind::NeverHad)]);
+        now(&mut open, 5, &[("s/a/w", Kind::NeverHad)]);
+        assert_eq!(now(&mut open, 6, &[("s/a/w", Kind::NoNumber)]), []);
+        assert_eq!(all(&open), [("s/a/w".into(), Kind::NoNumber, 6, 6, false)]);
+        open[0].told = true;
+        // Somebody has heard of it, so it is over for them, too. The next time it is a new one.
+        assert_eq!(now(&mut open, 7, &[("s/a/w", Kind::NeverHad)]), [("s/a/w".into(), Kind::NeverHad, 6, true, false)]);
+        assert_eq!(all(&open), [("s/a/w".into(), Kind::NeverHad, 7, 7, false)]);
+        now(&mut open, 8, &[("s/a/w", Kind::NoValue)]);
+        assert_eq!(all(&open), [("s/a/w".into(), Kind::NoValue, 8, 8, false)]);
+        // The source was silent since 9, and then only what is missed has been missing since then.
+        now(&mut open, 9, &[("s", Kind::Limit)]);
+        open[1].told = true;
+        let over = |open: &mut Vec<Open>, missing| compare(open, missing, Moment { at: 11, wall: 11, looks: 11 }, |_| Shown::Tried).len();
+        let some = |list: &[(&str, Kind)]| list.iter().map(|(who, kind)| Missing { area: Area::Numbers, who: who.replace('/', "\u{1f}"), trouble: (*kind).into() }).collect::<Vec<_>>();
+        let mut other = open.clone();
+        assert_eq!(over(&mut open, some(&[("s/a/w", Kind::NoValue), ("s/b/w", Kind::NeverHad), ("s/b/v", Kind::NoValue)])), 1);
+        assert_eq!(all(&open), [("s/a/w".into(), Kind::NoValue, 8, 9, true), ("s/b/w".into(), Kind::NeverHad, 11, 11, false), ("s/b/v".into(), Kind::NoValue, 9, 9, true)]);
+        assert_eq!(over(&mut other, some(&[("s/a/w", Kind::NeverHad)])), 2);
+        assert_eq!(all(&other), [("s/a/w".into(), Kind::NeverHad, 11, 11, false)]);
+        // Nothing was there so far, and nobody missed that. The first time something comes, one of them is not in it.
+        let mut first = vec![];
+        now(&mut first, 0, &[("s", Kind::NothingYet)]);
+        assert_eq!(over(&mut first, some(&[("s/a", Kind::NotThere)])), 1);
+        assert_eq!(all(&first), [("s/a".into(), Kind::NotThere, 11, 11, false)]);
     }
 
     /// Finding: somebody was taken off the list while the whole source was silent, and stayed "missing" until the source was back.

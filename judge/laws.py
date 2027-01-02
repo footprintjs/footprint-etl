@@ -854,18 +854,28 @@ class Program:
         def above(who):
             return [who[:n] for n in range(len(who) - 1, 0, -1)]
         told_above = {key for key, o in before.items() if o.told and not o.hidden}
-        kept, new, over = [], [], []
+        kept, new, over, turned = [], [], [], set()
+        def is_calm(o):
+            return o.trouble[0] in CALM
         for key, state in now.items():
             if key in before:
-                before[key].trouble = state.trouble
-                continue
-            # What hung under a trouble that is over has been missing just as long.
+                was_calm, before[key].trouble = is_calm(before[key]), state.trouble
+                if was_calm == (state.kind in CALM):
+                    continue
+                # What nobody missed is another trouble than what somebody misses. So the one is over, and the other one begins.
+                turned.add(key)
+            # What hung under a trouble that is over has been missing just as long, when somebody missed the one and the other.
             parent = next((before[key[0], up] for up in above(key[1]) if (key[0], up) in before), None)
-            if parent:
-                new.append(replace(parent, who=key[1], trouble=state.trouble, hidden=False, told=parent.told and state.kind not in CALM))
+            if parent and is_calm(parent) == (state.kind in CALM):
+                new.append(replace(parent, who=key[1], trouble=state.trouble, hidden=False))
             else:
                 new.append(Open(key[0], key[1], state.trouble, m.at, m.wall, notes.looks - 1))
         for o in notes.open:
+            if (o.area, o.who) in turned:
+                if is_calm(o):
+                    o.hidden = False
+                    over.append(o)
+                continue
             is_there = (o.area, o.who) in now
             if not is_there and not self.shows(o, readings, refused):
                 # Nobody tried it, so this is neither good news nor a miss.
@@ -917,7 +927,7 @@ class Program:
         new = [o for o in notes.open if not o.told and not o.hidden and o.trouble[0] not in CALM and long_enough(o)]
         for area in ('program', 'database', 'rows', 'numbers'):
             back = [o for o in over if o.area == area and o.told and not o.hidden]
-            still = [o for o in notes.open if o.area == area and o.told and not o.hidden and o.trouble[0] not in CALM]
+            still = [o for o in notes.open if o.area == area and o.told and not o.hidden]
             begins = [o for o in new if o.area == area]
             if back:
                 notes.out.append(it_is_over(area, back, still, m))

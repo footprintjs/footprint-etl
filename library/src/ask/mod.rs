@@ -30,6 +30,8 @@ pub struct Answer {
     pub lines: Vec<Line>,
     /// Something more came, and we lack it ourselves. Then nobody else is to blame for what is not in the lines.
     pub missed: Option<Kind>,
+    /// A part of it was packed, so nobody can say what was not in it.
+    pub is_partly_packed: bool,
     /// The names in the lines that somebody sent just now, in their order. They are there, also when nobody can use the times of these
     /// lines. What a database finds is different: there can be somebody in it who is long gone.
     pub sent: Vec<Arc<str>>,
