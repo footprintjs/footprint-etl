@@ -1,7 +1,7 @@
 //! Whole looks in which an answer is changed before it is saved.
 use super::tests::{START, good, little, little_crowd, row};
 use super::*;
-use crate::ask::{Failure, Field, Line, Stamp};
+use crate::ask::{Failure, Field, Line, Stamp, Whole};
 use crate::reasons::Kind;
 use crate::shape::Things;
 use crate::transform::{Broke, Column, Compute, Factor, Formula, Step, Transform};
@@ -166,6 +166,26 @@ fn an_old_number_does_not_look_new_after_a_transform() {
     world.old(-61_000);
     world.run(10);
     assert_eq!(world.rows(&A[..2]), [row(0, "old")]);
+}
+
+/// The first round still goes on, so the second number can still come. That is so under a new name, too.
+#[test]
+fn while_a_round_goes_on_nobody_says_never_of_a_new_name() {
+    use crate::ask::{Age, Answer, Expected};
+    use crate::facts::State;
+    let value = |name: &str| crate::shape::Value { name: name.into(), what: "x".into(), unit: "x".into(), decimals: 0 };
+    let source = crate::shape::Source { name: "s".into(), things: Things::Learned { gone: vec![] }, values: vec![value("n"), value("m")] };
+    let columns = ["n", "m"].map(|name| Column { name: name.into(), decimals: 0, made: false }).to_vec();
+    let renamed = Transforms { columns, steps: vec![each(|line| line.thing = "all".into()).with_new_names()] };
+    let says = |since: Option<i64>| {
+        let line = Line { thing: "a".into(), series: None, time: Stamp::None, why: None, values: vec![Field::Number(1), Field::NotThere] };
+        let whole = Whole { since: [("a".into(), since)].into(), lacks: vec![] };
+        let expected = Expected::learned(vec!["all".into()], [((0, 1), None)].into(), vec![true, true], [].into());
+        let done = renamed.then_sort(Answer { whole, ..Answer::of(vec![line]) }, &source, &expected, Age { oldest: 0, ahead: 0 }, 5);
+        let State::Gap(gap) = &done.things[0].values[1] else { panic!("{done:?}") };
+        gap.trouble.kind
+    };
+    assert_eq!([says(None), says(Some(5))], [Kind::NothingYet, Kind::NeverHad]);
 }
 
 /// Rule 49.

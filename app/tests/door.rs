@@ -634,6 +634,14 @@ fn learning_goes_on_beside_what_it_cannot_use() {
     let (well, said) = folder.says(&["learn", "etl/settings.json"]);
     assert!(!well && said.contains("1800000000000-9.ns.lines") && !sources.exists(), "{said}");
     std::fs::remove_dir(&copy).unwrap();
+    // And all of them: in the place of their folder there is a file.
+    let (copies, aside) = (folder.0.join("etl/pass/copies/disks"), folder.0.join("aside"));
+    std::fs::rename(&copies, &aside).unwrap();
+    std::fs::write(&copies, "").unwrap();
+    let (well, said) = folder.says(&["learn", "etl/settings.json"]);
+    assert!(!well && said.contains("copies/disks") && !said.contains("there is no copy"), "{said}");
+    std::fs::remove_file(&copies).unwrap();
+    std::fs::rename(&aside, &copies).unwrap();
     let (well, said) = folder.says(&["learn", "etl/settings.json"]);
     assert!(well && said.contains("\"all\" has no labels that say whom it is about, so it is left out"), "{said}");
     let names: Vec<_> = learned(&folder).as_array().unwrap().iter().map(|one| one["name"].as_str().unwrap().to_owned()).collect();

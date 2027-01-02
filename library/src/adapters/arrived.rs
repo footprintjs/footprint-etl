@@ -191,12 +191,13 @@ impl Said {
     fn lines(&self, going: Option<i64>) -> impl Iterator<Item = Line> {
         let is_all = self.now.iter().any(|one| one.line.why.is_some());
         let before = if self.goes_on(going) && !is_all { &self.before[..] } else { &[] };
-        let still = before.iter().filter(|one| one.line.why.is_none()).filter_map(|one| {
+        // Once for each number, and not for each line: one thing can have thousands of them.
+        let count = before.iter().map(|one| one.line.values.len()).max().unwrap_or(0);
+        let has_come: Vec<bool> = (0..count).map(|n| self.now.iter().any(|one| one.line.values[n] != Field::NotThere)).collect();
+        let still = before.iter().filter(|one| one.line.why.is_none()).filter_map(move |one| {
             let mut line = one.line.clone();
-            for (n, field) in line.values.iter_mut().enumerate() {
-                if self.now.iter().any(|one| one.line.values[n] != Field::NotThere) {
-                    *field = Field::NotThere;
-                }
+            for (field, _) in line.values.iter_mut().zip(&has_come).filter(|(_, has_come)| **has_come) {
+                *field = Field::NotThere;
             }
             line.values.iter().any(|field| *field != Field::NotThere).then_some(line)
         });

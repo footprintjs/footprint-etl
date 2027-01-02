@@ -106,7 +106,7 @@ fn value<'a>(labels: &'a [(String, String)], name: &str) -> Option<&'a str> {
 /// is two things for us is said to be gone one day, and somebody hears of that. But two who are one thing for us would never be missed. And
 /// lines cannot prove that two are one. So there is only one way out: a label that says itself that it is a version, see [`is_replaced`].
 ///
-/// Of any other label that could be one it is only said, for somebody who knows.
+/// Of another label that could be one it is only said, for somebody who knows. Not of one that sounds like a name.
 struct Labelled<'a> {
     labels: Vec<&'a str>,
     /// Everybody by all of these labels, each with the rounds in which they came.
@@ -160,8 +160,8 @@ fn names(series: &Labelled, at: &[i64], pace: (i64, i64)) -> (Vec<String>, Optio
     });
     (thing_from, version, perhaps)
 }
-/// An old version does not come back. So each one has come more than once, and since the next one came it has been away for longer than ever
-/// before, and for longer than it may be late. `at`: when the rounds were.
+/// An old version does not come back. So each one has come more than once, and never again since the next one came. And by now it has been away
+/// for longer than ever before, and for longer than it may be late. `at`: when the rounds were.
 fn is_replaced(those: &[&BTreeSet<usize>], at: &[i64], (every, late_after): (i64, i64)) -> bool {
     let mut those = those.to_vec();
     those.sort_by_key(|rounds| rounds.first());
@@ -179,9 +179,15 @@ fn is_like_a_name(label: &str) -> bool {
     let label = label.to_lowercase();
     LIKE_A_NAME.iter().any(|word| label.contains(word)) && !is_a_version(&label)
 }
+/// One of its words says so: `os_version`, `fw-revision`, `osVersion`. But a `conversion` is something else.
 fn is_a_version(label: &str) -> bool {
-    let label = label.to_lowercase();
-    ["version", "firmware", "revision"].iter().any(|word| label.contains(word))
+    let (mut words, mut before) = (String::new(), ' ');
+    for sign in label.chars() {
+        let is_new = !sign.is_alphanumeric() || sign.is_uppercase() && before.is_lowercase();
+        words.extend(is_new.then_some(' ').into_iter().chain(sign.to_lowercase()));
+        before = sign;
+    }
+    words.split(|sign: char| !sign.is_alphanumeric()).any(|word| ["version", "firmware", "revision"].iter().any(|one| word.starts_with(one)))
 }
 /// All groups of this size, in the order of the labels.
 fn groups(labels: &[usize], size: usize) -> Vec<Vec<usize>> {
@@ -260,6 +266,12 @@ mod tests {
         // The old one can stand later in the alphabet. What came first decides.
         let (nine, ten) = ("host=a,version=9", "host=a,version=10");
         assert_eq!(named(&[nine, nine, ten, ten, ten]), "host without version: host 1/2");
+        // It is a word of the label.
+        let says = ["version", "os_version_id", "fw-revision", "osVersion", "Firmware", "conversion", "inversion", "host"].map(is_a_version);
+        assert_eq!(says, [true, true, true, true, true, false, false, false]);
+        // Of three versions each one has to be gone, and not only the last but one.
+        let three = ["host=a,version=1", "host=a,version=2", "host=a,version=3"];
+        assert_eq!(named(&[three[0], three[1], three[1], three[2], three[2], three[2], three[2]]), "host,version perhaps without version: host 1/3");
         // Only one comes at a time. The label with the most different values says who it is.
         assert_eq!(named(&["host=a,id=1", "host=a,id=2", "host=b,id=3"]), "id");
     }
@@ -271,6 +283,9 @@ mod tests {
         assert_eq!(named(&[one, one, two, two, two]), "host without version: host 1/2");
         // It came once, so nobody knows how often it comes.
         assert_eq!(named(&[one, two, two, two, two]), both);
+        // Also when it is called the id of a version: that says nobody's name.
+        let id = |n: u8| format!("host=a,version_id={n}");
+        assert_eq!(named(&[&id(1), &id(1), &id(2), &id(2)]), "host,version_id perhaps without version_id: host 1/2");
         // It comes only in each third round. In the sixth it did not come again, and that is not late by itself.
         assert_eq!(named(&[one, "", "", one, two, "", "", ""]), both);
         assert_eq!(named(&[one, "", "", one, two, "", "", "", ""]), "host without version: host 1/2");

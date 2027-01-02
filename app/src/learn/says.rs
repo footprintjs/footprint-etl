@@ -39,10 +39,11 @@ pub fn version(name: &str, one: &Changing) -> String {
     let labels = one.labels.join(" and ");
     format!("{name:?}: {labels} is taken for the number of a version, because a new one came, and the old one did not come back. So it is no part of the name. That makes {} things, and with it there would be {}. If it does say whom a line is about, add it to \"thing_from\"", one.without, one.with)
 }
-/// Nobody but the reader can know this.
-pub fn perhaps(name: &str, one: &Changing) -> String {
+/// Nobody but the reader can know this. Where nobody is expected, nobody hears of it either.
+pub fn perhaps(name: &str, one: &Changing, is_expected: bool) -> String {
+    let so = if is_expected { ", so somebody hears of it when one of them stays away" } else { "" };
     let (labels, instead) = (one.labels.join(" and "), one.thing_from.iter().map(|label| format!("{label:?}")).collect::<Vec<_>>().join(", "));
-    format!("{name:?}: lines that differ only in {labels} never came together. They are taken for different things, so somebody hears of it when one of them stays away. If {labels} does not say whom a line is about, but how it is, write \"thing_from\": [{instead}]. That makes {} things, and now there are {}", one.without, one.with)
+    format!("{name:?}: lines that differ only in {labels} never came together. They are taken for different things{so}. If {labels} does not say whom a line is about, but how it is, write \"thing_from\": [{instead}]. That makes {} things, and now there are {}", one.without, one.with)
 }
 pub fn only_some(name: &str, labels: &[String]) -> String {
     format!("{name:?}: only some of its lines have {}, so that is no part of the name", some(labels))

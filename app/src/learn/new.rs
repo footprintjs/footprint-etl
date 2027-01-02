@@ -36,9 +36,10 @@ pub fn sources(line: &Line, name: String, other: impl FnOnce() -> String, again:
     let first = |numbers: &[&Number]| format!("{name:?} has {} things, named by {}, with {}", habit.things(), line.found.thing_from.join(" and "), list(numbers));
     let more_time = |name: &str, needs: Option<Patience>| needs.map(|needs| patience(name, needs, line.keep));
     let (no_numbers, no_names) = (line.found.texts.iter().collect::<Vec<_>>(), habit.strange());
+    let is_expected = why_nobody.is_none();
     let left_out = [
         line.found.version.as_ref().map(|one| version(&name, one)),
-        line.found.perhaps.as_ref().map(|one| perhaps(&name, one)),
+        line.found.perhaps.as_ref().map(|one| perhaps(&name, one, is_expected)),
         (!line.found.only_some.is_empty()).then(|| only_some(&name, &line.found.only_some)),
         (!no_numbers.is_empty()).then(|| texts(&name, &no_numbers)),
         (!no_names.is_empty()).then(|| strange(&name, &no_names)),
@@ -156,6 +157,9 @@ pub mod tests {
         let (broken, seldom) = (other(|n| n < 5), other(|n| n % 6 == 0));
         assert!(broken.contains("w 5 of 13 times") && broken.contains("1 of its 1 things has stopped coming (a)") && broken.contains("before the looks begin"), "{broken}");
         assert!(seldom.contains("w 3 of 13 times") && !seldom.contains("stopped coming"), "{seldom}");
+        // The last one came 25 minutes ago. That is late for the script, and not for a number that comes each half hour.
+        let half_an_hour = other(|n| n % 6 == 1);
+        assert!(half_an_hour.contains("w 2 of 13 times") && !half_an_hour.contains("stopped coming"), "{half_an_hour}");
     }
     #[test]
     fn what_is_left_out_is_named() {
@@ -169,6 +173,10 @@ pub mod tests {
         // And what is not left out, although somebody could know better.
         let state = made(|n| format!("d,n=a,state={} v=1\nd,n=b,state=ok v=1", if n % 3 == 0 { "warn" } else { "ok" })).remove(0).1;
         assert!(state.contains("lines that differ only in state never came together") && state.contains("write \"thing_from\": [\"n\"]. That makes 2 things, and now there are 3"), "{state}");
+        assert!(state.contains("somebody hears of it when one of them stays away"), "{state}");
+        // One server has gone and another one has come. Nobody is expected there, so nobody hears of it.
+        let servers = made(|n| format!("d,n=x,server={0} v=1\nd,n=y,server={0} v=1", if n < 7 { "s1" } else { "s2" })).remove(0).1;
+        assert!(servers.contains("nobody is missed") && servers.contains("never came together. They are taken for different things. If server"), "{servers}");
         // Where nobody is expected it is named, too.
         let jobs = made(|n| format!("{}\nd,n=j v=1,state=\"ok\"", things(n as usize..n as usize + 3, "v=1"))).remove(0).1;
         assert!(jobs.contains("left out: state"), "{jobs}");

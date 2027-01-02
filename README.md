@@ -128,6 +128,9 @@ back with another one, it gets the oldest of them. The same when it comes back w
 without one and says what it said. So when there are several lines about one thing, give each its `at_ms` back exactly as it came, or
 their numbers can get lost.
 
+**When your program counts, it has to count the names and not the lines.** With lines that come through our door (`arrives`), one system can have a
+line more for a moment: as long as a round goes on, a number that has not come in it yet still has its line from the round before.
+
 When only some of the lines about one thing have a time, and your program changes a number in a line without one, all numbers of that
 line can get lost: we cannot see which line it came from. `compute` has no such trouble.
 
