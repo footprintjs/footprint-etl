@@ -699,6 +699,7 @@ was added just now looks exactly like a label that has changed. So a label is le
 and by now it has been away for longer than ever before, and for longer than it may be late. Of another label that could be one, `learn` only
 says so, with the line to write for somebody who knows better. It is a guess for a person, and it changes nothing. Of a label that sounds like a
 name (`host`, `pod_name`, `container_id`) it says nothing, only that one of them has stopped coming.
+A label that only sounds like a version (`osversion`) is not left out, but it is never the whole name while there is another label.
 
 About a source that is there `learn` only says what it sees, and it goes by what somebody has said there already: who is `gone`, and after
 how long a number is too old.

@@ -119,7 +119,7 @@ impl<'a> Labelled<'a> {
         let (mut labels, some): (Vec<&str>, Vec<&str>) = every.into_iter().partition(|label| series.keys().all(|one| value(one, label).is_some()));
         let different = |label: &str| series.keys().map(|one| value(one, label)).collect::<BTreeSet<_>>().len();
         // Those with the most different values say the most about who it is.
-        labels.sort_by_cached_key(|label| (is_a_version(label), !is_like_a_name(label), std::cmp::Reverse(different(label)), *label));
+        labels.sort_by_cached_key(|label| (sounds_like_a_version(label), !is_like_a_name(label), std::cmp::Reverse(different(label)), *label));
         let mut all: BTreeMap<Vec<String>, BTreeSet<usize>> = BTreeMap::new();
         for (one, rounds) in series {
             all.entry(labels.iter().map(|label| value(one, label).unwrap_or_default().to_owned()).collect()).or_default().extend(rounds);
@@ -130,7 +130,7 @@ impl<'a> Labelled<'a> {
     /// apart, and for each thing the rounds of all that it would be then. First one label alone, then two and three together.
     fn named(&self, most: usize, may_be_one: impl Fn(&[String], &[&str], &[Vec<&BTreeSet<usize>>]) -> bool) -> Option<Changing> {
         // The number of a version alone is no name, unless there is nothing else.
-        let least = self.labels.iter().filter(|label| !is_a_version(label)).count().max(1);
+        let least = self.labels.iter().filter(|label| !sounds_like_a_version(label)).count().max(1);
         let all: Vec<usize> = (0..self.labels.len()).collect();
         // Versions stand at the end, and each group begins with its first label.
         (1..=most.min(all.len())).flat_map(|size| groups(&all, size)).filter(|names| names[0] < least).find_map(|names| {
@@ -177,17 +177,24 @@ fn never_met(those: &[&BTreeSet<usize>]) -> bool {
 }
 fn is_like_a_name(label: &str) -> bool {
     let label = label.to_lowercase();
-    LIKE_A_NAME.iter().any(|word| label.contains(word)) && !is_a_version(&label)
+    LIKE_A_NAME.iter().any(|word| label.contains(word)) && !sounds_like_a_version(&label)
 }
-/// One of its words says so: `os_version`, `fw-revision`, `osVersion`. But a `conversion` is something else.
+const VERSIONS: [&str; 3] = ["version", "firmware", "revision"];
+/// Such a label stands at the end of a name. That is only the order, and nothing is left out because of it. So `osversion` is one, too.
+fn sounds_like_a_version(label: &str) -> bool {
+    let label = label.to_lowercase();
+    VERSIONS.iter().any(|word| label.contains(word))
+}
+/// Only such a label can be left out. One of its words says so: `os_version`, `fw-revision`, `OSVersion`. But a `conversion` is something else.
 fn is_a_version(label: &str) -> bool {
     let (mut words, mut before) = (String::new(), ' ');
-    for sign in label.chars() {
-        let is_new = !sign.is_alphanumeric() || sign.is_uppercase() && before.is_lowercase();
+    let mut signs = label.chars().peekable();
+    while let Some(sign) = signs.next() {
+        let is_new = !sign.is_alphanumeric() || sign.is_uppercase() && (!before.is_uppercase() || signs.peek().is_some_and(|next| next.is_lowercase()));
         words.extend(is_new.then_some(' ').into_iter().chain(sign.to_lowercase()));
         before = sign;
     }
-    words.split(|sign: char| !sign.is_alphanumeric()).any(|word| ["version", "firmware", "revision"].iter().any(|one| word.starts_with(one)))
+    words.split(|sign: char| !sign.is_alphanumeric()).any(|word| VERSIONS.iter().any(|one| word.starts_with(one)))
 }
 /// All groups of this size, in the order of the labels.
 fn groups(labels: &[usize], size: usize) -> Vec<Vec<usize>> {
@@ -267,13 +274,28 @@ mod tests {
         let (nine, ten) = ("host=a,version=9", "host=a,version=10");
         assert_eq!(named(&[nine, nine, ten, ten, ten]), "host without version: host 1/2");
         // It is a word of the label.
-        let says = ["version", "os_version_id", "fw-revision", "osVersion", "Firmware", "conversion", "inversion", "host"].map(is_a_version);
-        assert_eq!(says, [true, true, true, true, true, false, false, false]);
+        let says = ["version", "os_version_id", "fw-revision", "osVersion", "OSVersion", "VERSION", "Firmware"].map(is_a_version);
+        assert_eq!(says, [true; 7]);
+        assert_eq!(["conversion", "Conversion", "CONVERSION", "osversion", "host"].map(is_a_version), [false; 5]);
         // Of three versions each one has to be gone, and not only the last but one.
         let three = ["host=a,version=1", "host=a,version=2", "host=a,version=3"];
         assert_eq!(named(&[three[0], three[1], three[1], three[2], three[2], three[2], three[2]]), "host,version perhaps without version: host 1/3");
         // Only one comes at a time. The label with the most different values says who it is.
         assert_eq!(named(&["host=a,id=1", "host=a,id=2", "host=b,id=3"]), "id");
+    }
+    /// Finding: each server had another version, and with `osversion` they were named by it. After the next update both were one, and one of them
+    /// could die: the message was about a version, and not about a server.
+    #[test]
+    fn nobody_is_named_by_his_version() {
+        for label in ["version", "os_version", "osVersion", "OSVersion", "osversion", "FWVersion", "appfirmware"] {
+            let both = format!("server=s1,{label}=18;server=s2,{label}=20");
+            assert_eq!(named(&[&both, &both]), "server", "{label}");
+            // It changes, and it is glued to another word. Then it is not left out, but it still is no name by itself.
+            let (one, two) = (format!("server=s1,{label}=18"), format!("server=s1,{label}=20"));
+            let changed = named(&[&one, &one, &two, &two]);
+            assert_eq!(changed, format!("server,{label} perhaps without {label}: server 1/2"), "{label}");
+        }
+        assert_eq!(named(&["server=s1,nodeVersion=1", "server=s1,nodeVersion=2"]), "server,nodeVersion perhaps without nodeVersion: server 1/2");
     }
     /// Until it has been away for long enough nobody knows whether it comes again. Then the two are two, and it is said.
     #[test]
